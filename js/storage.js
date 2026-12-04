@@ -26,6 +26,8 @@
       elapsedBeforeStart: 0,
       addedTime: 0,
       showOffset: 0, // 完了済みイベントまでの累積の押し／巻き秒数（+押している / -巻いている）
+      action: null, // 最後に行われた操作 'play'|'pause'|'stop'|'next'|'load'|'playEvent'|'addTime' …
+      actionAt: null, // その操作のサーバー補正済み時刻(ms)。端末間・再接続時の新旧判定に使う
     },
     message: {
       text: "",
@@ -121,55 +123,96 @@
   }
 
   let state = load();
-  let lastRaw = JSON.stringify(state);
+  let lastRaw = JSON.stringify(state); // 自分が最後に保存／適用した localStorage の中身
+  let lastSeenRaw = lastRaw; // 最後に評価した localStorage の中身（棄却したものも含む）。同じ文字列を再評価しない
   const listeners = new Set();
+
+  /** サーバー補正済みの現在時刻。Sync 未ロード時は Date.now()。 */
+  function syncNow() {
+    const sy = global.RB && global.RB.Sync;
+    return sy && sy.now ? sy.now() : Date.now();
+  }
 
   function persist(bumpRev) {
     if (bumpRev !== false) state.rev = (state.rev || 0) + 1;
     lastRaw = JSON.stringify(state);
+    lastSeenRaw = lastRaw;
     try {
       localStorage.setItem(KEY, lastRaw);
     } catch (e) {
       console.error("state save failed", e);
     }
-    notify();
+    notify("local");
   }
 
-  function notify() {
+  /** source: 'local'（この画面での操作） | 'external'（他タブ／他端末から適用） | 'init' */
+  function notify(source) {
     listeners.forEach((fn) => {
       try {
-        fn(state);
+        fn(state, { source: source || "local" });
       } catch (e) {
         console.error(e);
       }
     });
   }
 
-  // 同一ブラウザの別タブ（storage イベント非対応環境向けフォールバック）
+  function ingestRaw(raw) {
+    lastSeenRaw = raw;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      return;
+    }
+    applyExternal(parsed);
+  }
+
+  // 同一ブラウザの別タブ
   window.addEventListener("storage", (ev) => {
     if (ev.key !== KEY || ev.newValue == null) return;
-    if (ev.newValue === lastRaw) return;
-    applyExternal(JSON.parse(ev.newValue));
+    if (ev.newValue === lastRaw || ev.newValue === lastSeenRaw) return;
+    ingestRaw(ev.newValue);
   });
 
+  // storage イベント非対応環境向けのフォールバック。
+  // 文字列比較だけで済ませ、自分の書き込み・評価済みの内容では何もしない。
   setInterval(() => {
+    let raw = null;
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw && raw !== lastRaw) applyExternal(JSON.parse(raw));
+      raw = localStorage.getItem(KEY);
     } catch (e) {
-      /* ignore */
+      return;
     }
+    if (raw == null || raw === lastRaw || raw === lastSeenRaw) return;
+    ingestRaw(raw);
   }, 700);
 
-  function applyExternal(parsed) {
+  /**
+   * 外部（他タブ・同期層）の state を適用する。
+   * ・既定では rev が古いものは無視（同一ブラウザ内の巻き戻り防止）
+   * ・opts.force … Firebase 等サーバー順序を信頼する適用。rev は max を取って単調増加を保つ
+   * ・正規化後の内容が現在と同一なら notify しない（無駄な再描画を防ぐ）
+   */
+  function applyExternal(parsed, opts) {
+    const force = !!(opts && opts.force);
     const next = migrate(parsed);
-    if ((next.rev || 0) < (state.rev || 0)) return; // 古い更新は無視
+    if (!force && (next.rev || 0) < (state.rev || 0)) return false;
+    if (force) next.rev = Math.max(next.rev || 0, state.rev || 0);
+    const nextRaw = JSON.stringify(next);
+    if (nextRaw === lastRaw) return false;
     state = next;
-    lastRaw = JSON.stringify(state);
+    lastRaw = nextRaw;
+    lastSeenRaw = nextRaw;
     try {
-      localStorage.setItem(KEY, lastRaw);
+      if (localStorage.getItem(KEY) !== nextRaw) localStorage.setItem(KEY, nextRaw);
     } catch (e) {}
-    notify();
+    notify("external");
+    return true;
+  }
+
+  function stampPlayback(action) {
+    state.playback.action = action;
+    state.playback.actionAt = syncNow();
   }
 
   function mcTemplate() {
@@ -193,29 +236,49 @@
       return state;
     },
 
+    getRev() {
+      return state.rev || 0;
+    },
+
+    /** fn(state, { source }) 。source: 'init' | 'local' | 'external' */
     subscribe(fn) {
       listeners.add(fn);
-      fn(state);
+      try {
+        fn(state, { source: "init" });
+      } catch (e) {
+        console.error(e);
+      }
       return () => listeners.delete(fn);
     },
 
     update(mutator) {
+      const beforePb = JSON.stringify(state.playback);
+      const beforeAt = state.playback.actionAt;
       mutator(state);
+      // 再生状態が変わったのに操作時刻が更新されていなければ、ここで自動的に刻む
+      if (JSON.stringify(state.playback) !== beforePb && state.playback.actionAt === beforeAt) {
+        stampPlayback(state.playback.action || "update");
+      }
       persist(true);
     },
 
-    /** 外部（同期層）から受け取った state をそのまま適用する。rev の巻き戻りは無視。 */
-    applyRemote(newState) {
-      applyExternal(newState);
+    /**
+     * 外部（同期層）から受け取った state を適用する。
+     * 既定は rev の巻き戻りを無視。opts.force=true でサーバー順序を優先して適用。
+     */
+    applyRemote(newState, opts) {
+      return applyExternal(newState, opts);
     },
 
     replaceAll(newState) {
       state = migrate(newState);
+      stampPlayback("replaceAll");
       persist(true);
     },
 
     reset() {
       state = DEFAULT_STATE();
+      stampPlayback("reset");
       persist(true);
     },
 
@@ -277,6 +340,7 @@
           ev("記念撮影", "", "全員ステージへ", 300, "#e5484d"),
         ],
       });
+      stampPlayback("loadDemo");
       persist(true);
     },
   };

@@ -116,7 +116,10 @@
     const sch = schedule.get(e.id);
     const isMc = e.type === "mc";
     const cue = isMc ? "-" : cueMap.get(e.id) || "";
-    const rowClass = ["event-row", isMc ? "mc-row-full" : "", e.skip ? "skipped" : ""].filter(Boolean).join(" ");
+    // 進行状況ハイライト（現在: playing / loaded、次: next-up）
+    const status = opts.currentId && opts.currentId === e.id ? (opts.playState === "play" ? "playing" : "loaded") : "";
+    const nextCls = opts.nextId && opts.nextId === e.id ? "next-up" : "";
+    const rowClass = ["event-row", isMc ? "mc-row-full" : "", e.skip ? "skipped" : "", status, nextCls].filter(Boolean).join(" ");
 
     const ed = opts.editable;
 
@@ -131,21 +134,21 @@
         <input type="text" data-field="title" data-id="${e.id}" value="${esc(e.title)}" placeholder="タイトル" style="font-weight:600;margin-bottom:2px;" />
         <input type="text" data-field="subtitle" data-id="${e.id}" value="${esc(e.subtitle)}" placeholder="副題（任意）" style="font-size:11.5px;color:var(--text-2);" />
       </td>
-      <td><input type="text" data-field="presenter" data-id="${e.id}" value="${esc(e.presenter)}" placeholder="—" /></td>
-      <td><input type="text" data-field="note" data-id="${e.id}" value="${esc(e.note)}" placeholder="—" /></td>
+      <td class="col-presenter"><input type="text" data-field="presenter" data-id="${e.id}" value="${esc(e.presenter)}" placeholder="—" /></td>
+      <td class="col-note"><input type="text" data-field="note" data-id="${e.id}" value="${esc(e.note)}" placeholder="—" /></td>
       <td><input type="text" class="mono" data-field="duration" data-id="${e.id}" value="${Timer.formatSeconds(e.duration)}" /></td>`;
     } else {
       html += `<td>
         <div style="font-weight:600;">${esc(e.title) || "（無題）"}</div>
         <div style="font-size:11.5px;color:var(--text-2);">${esc(e.subtitle)}</div>
       </td>
-      <td>${esc(e.presenter)}</td>
-      <td style="font-size:12px;color:var(--text-1);">${esc(e.note)}</td>
+      <td class="col-presenter">${esc(e.presenter)}</td>
+      <td class="col-note" style="font-size:12px;color:var(--text-1);">${esc(e.note)}</td>
       <td class="mono">${Timer.formatSeconds(e.duration)}</td>`;
     }
 
-    html += `<td class="mono" style="font-size:12px;color:var(--text-1);">${sch ? Timer.formatClock(sch.start) : ""}</td>`;
-    html += `<td class="mono" style="font-size:12px;color:var(--text-1);">${sch ? Timer.formatClock(sch.end) : ""}</td>`;
+    html += `<td class="mono col-start" style="font-size:12px;color:var(--text-1);">${sch ? Timer.formatClock(sch.start) : ""}</td>`;
+    html += `<td class="mono col-end" style="font-size:12px;color:var(--text-1);">${sch ? Timer.formatClock(sch.end) : ""}</td>`;
 
     // ---- 技術者用タブの追加カラム ----
     if (opts.tabs && opts.tabs.kamite) {
@@ -176,11 +179,30 @@
         <button class="icon-btn" data-act="down" data-id="${e.id}" title="下へ">▼</button>
         <button class="icon-btn warn" data-act="del" data-id="${e.id}" title="削除">✕</button>`
         }
+        ${typeof opts.rowActions === "function" ? opts.rowActions(e) : ""}
       </td>`;
     }
 
     html += `</tr>`;
     return html;
+  }
+
+  /**
+   * 行DOMを作り直さずに、開始／終了時刻のセルだけを更新する。
+   * エディタで入力中（再描画を保留している間）も、後続行の時刻を最新に保つために使う。
+   */
+  function patchTimes(container, state) {
+    const schedule = Timer.buildSchedule(state);
+    container.querySelectorAll("tr.event-row[data-id]").forEach((tr) => {
+      const sch = schedule.get(tr.dataset.id);
+      if (!sch) return;
+      const st = tr.querySelector("td.col-start");
+      const en = tr.querySelector("td.col-end");
+      const a = Timer.formatClock(sch.start);
+      const b = Timer.formatClock(sch.end);
+      if (st && st.textContent !== a) st.textContent = a;
+      if (en && en.textContent !== b) en.textContent = b;
+    });
   }
 
   function countExtraCols(tabs) {
@@ -236,8 +258,8 @@
       <th style="width:26px;">キュー</th>
       <th style="width:18px;">色</th>
       <th>タイトル / 副題</th>
-      <th style="width:120px;">出演・担当</th>
-      <th style="width:160px;">メモ</th>
+      <th class="col-presenter">出演・担当</th>
+      <th class="col-note">メモ</th>
       <th style="width:80px;">所要時間</th>
       <th style="width:64px;">開始</th>
       <th style="width:64px;">終了</th>
@@ -251,6 +273,122 @@
     return html;
   }
 
+
+  // ---------------- 現在 / 次 ピン留めステータスバー ----------------
+
+  function excerpt(text, max) {
+    if (!text) return "";
+    const line = String(text).split("\n")[0].trim();
+    const more = line.length > max || String(text).includes("\n");
+    return line.slice(0, max) + (more ? " …" : "");
+  }
+
+  /**
+   * 照明・音響・舞台袖スタッフ向けの固定ステータスバー。
+   * mountEl に CURRENT（キュー番号・タイトル・残り時間・照明/音響状態）と
+   * NEXT（次キューの担当・各メモの要点）を描画する。戻り値の update(state) を
+   * Store.subscribe と 250ms 程度の setInterval の両方から呼ぶこと。
+   * 残り時間は Timer.computeTiming（Sync.now 基準）から端末ごとに算出する。
+   */
+  function mountPinBar(mountEl) {
+    mountEl.classList.add("pinbar");
+    mountEl.innerHTML = `
+      <div class="pin-current">
+        <div class="pin-label">CURRENT <span class="pin-pbstate badge" data-pin="pbstate"><span class="dot"></span><span data-pin="pbstate-text">停止中</span></span></div>
+        <div class="pin-row">
+          <div class="pin-cue" data-pin="cue">—</div>
+          <div class="pin-main">
+            <div class="pin-title" data-pin="title">キュー未選択</div>
+            <div class="pin-sub" data-pin="sub">&nbsp;</div>
+          </div>
+          <div class="pin-timer idle" data-pin="timer">--:--</div>
+        </div>
+        <div class="pin-chips">
+          <span class="pin-chip violet" data-pin-chip="lighting.intermission">幕間</span>
+          <span class="pin-chip blue" data-pin-chip="lighting.arena">アリーナ</span>
+          <span class="pin-chip amber" data-pin-chip="lighting.worklight">作業灯</span>
+          <span class="pin-chip red" data-pin-chip="sound.mcMic">司会マイク</span>
+        </div>
+      </div>
+      <div class="pin-next">
+        <div class="pin-label">NEXT <span class="pin-next-in" data-pin="next-in"></span></div>
+        <div class="pin-next-body" data-pin="next-body"></div>
+      </div>`;
+    const q = (k) => mountEl.querySelector(`[data-pin="${k}"]`);
+    const els = {
+      cue: q("cue"),
+      title: q("title"),
+      sub: q("sub"),
+      timer: q("timer"),
+      pbstate: q("pbstate"),
+      pbstateText: q("pbstate-text"),
+      nextIn: q("next-in"),
+      nextBody: q("next-body"),
+    };
+    const chips = Array.from(mountEl.querySelectorAll("[data-pin-chip]"));
+    let lastNextHtml = null;
+
+    function update(state) {
+      const timing = Timer.computeTiming(state);
+      const cueMap = Timer.buildCueNumbers(state);
+      const pb = state.playback.state;
+      const ev = timing.event;
+
+      els.cue.textContent = ev ? (ev.type === "mc" ? "-" : cueMap.get(ev.id) || "—") : "—";
+      els.title.textContent = ev ? ev.title || "（無題）" : "キュー未選択";
+      els.sub.textContent = ev ? ev.subtitle || ev.presenter || "\u00A0" : "\u00A0";
+      els.timer.textContent = ev ? Timer.formatSeconds(timing.remaining, { forceHours: timing.duration >= 3600 }) : "--:--";
+      els.timer.className = "pin-timer " + (!ev || pb === "stop" ? "idle" : timing.overtime ? "danger" : timing.remaining < 30 ? "warn" : "");
+      els.pbstateText.textContent = { stop: "停止中", play: "進行中", pause: "一時停止中" }[pb] || "停止中";
+      els.pbstate.classList.toggle("on-air", pb === "play");
+
+      chips.forEach((c) => {
+        const [grp, key] = c.dataset.pinChip.split(".");
+        c.classList.toggle("active", !!(state[grp] && state[grp][key]));
+      });
+
+      // NEXT
+      const nxt = Timer.nextPlayable(state, state.playback.loadedId);
+      let html = "";
+      if (nxt) {
+        const nCue = nxt.type === "mc" ? "-" : cueMap.get(nxt.id) || "—";
+        const notes = [
+          ["上手", nxt.memoKamite],
+          ["照明", nxt.memoLighting],
+          ["音源", nxt.soundSource],
+          ["マイク", nxt.mic],
+        ]
+          .filter((n) => n[1])
+          .map((n) => `<span class="pin-note"><b>${n[0]}</b>${esc(excerpt(n[1], 26))}</span>`)
+          .join("");
+        html = `
+          <div class="pin-row">
+            <div class="pin-cue next">${nCue}</div>
+            <div class="pin-main">
+              <div class="pin-title next">${esc(nxt.title) || "（無題）"}</div>
+              <div class="pin-sub">${esc(nxt.presenter) || "&nbsp;"}</div>
+            </div>
+          </div>
+          <div class="pin-notes">${notes || '<span class="pin-note none">メモなし</span>'}</div>`;
+      } else {
+        html = `<div class="pin-sub">（進行表の終端です）</div>`;
+      }
+      if (html !== lastNextHtml) {
+        els.nextBody.innerHTML = html;
+        lastNextHtml = html;
+      }
+      // 「次のキューまであと◯秒」= 現キューの残り時間
+      if (ev && nxt && pb !== "stop") {
+        els.nextIn.textContent = timing.overtime ? "（現キュー超過中）" : "あと " + Timer.formatSeconds(timing.remaining);
+        els.nextIn.className = "pin-next-in " + (timing.overtime ? "danger" : timing.remaining < 30 ? "warn" : "");
+      } else {
+        els.nextIn.textContent = "";
+        els.nextIn.className = "pin-next-in";
+      }
+    }
+    return { update };
+  }
+
   global.RB = global.RB || {};
   global.RB.Rundown = {
     escapeHtml: esc,
@@ -259,5 +397,7 @@
     techHeaderCells,
     countExtraCols,
     bindFlags,
+    patchTimes,
+    mountPinBar,
   };
 })(window);

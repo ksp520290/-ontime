@@ -41,6 +41,7 @@
       <div class="brand"><span class="dot"></span>Runtime&nbsp;Board</div>
       <div class="project-name" id="rb-project-name">-</div>
       <nav class="topnav" id="rb-groups"></nav>
+      <div class="sync-badge local" id="rb-sync-badge" role="status" aria-live="polite"></div>
     `;
     const sub = document.createElement("div");
     sub.className = "subbar";
@@ -76,6 +77,60 @@
       if (el) el.textContent = state.project.title || "無題のプロジェクト";
       renderLinks(state);
     });
+
+    bindSyncBadge(bar.querySelector("#rb-sync-badge"));
+  }
+
+  // ---------------- 接続状態バッジ（全ページ共通） ----------------
+
+  function clockText(ms) {
+    if (!ms) return "--:--:--";
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  /** 接続状態 → { cls, icon, label, detail, title } */
+  function describeSync(st) {
+    const t = clockText(st.lastSyncAt);
+    if (st.mode === "online") {
+      return { cls: "online", icon: "🟢", label: "オンライン", detail: `(最終同期 ${t})`, title: `Firebaseで同期中（ルーム: ${st.room}）／最終同期 ${t}` };
+    }
+    if (st.mode === "offline") {
+      return {
+        cls: "offline",
+        icon: "🟡",
+        label: "オフライン・ローカル動作中",
+        detail: `(最終 ${t})`,
+        title: `通信が切れています。この端末では進行を続けられます。復旧すると自動で再同期します（最終同期 ${t}）`,
+      };
+    }
+    return { cls: "local", icon: "⚪", label: "ローカルのみ", detail: "", title: "端末間同期は未設定です（同一ブラウザ内のタブ間のみ同期）" };
+  }
+
+  function bindSyncBadge(el, opts) {
+    const Sync = global.RB.Sync;
+    if (!el || !Sync) return;
+    opts = opts || {};
+    Sync.onStatusChange((st) => {
+      const d = describeSync(st);
+      el.className = "sync-badge " + d.cls + (opts.className ? " " + opts.className : "");
+      el.title = d.title;
+      el.innerHTML = `<span class="sb-icon">${d.icon}</span><span class="sb-label">${d.label}</span>${d.detail ? `<span class="sb-detail">${d.detail}</span>` : ""}`;
+      if (opts.onlyWhen) el.style.display = opts.onlyWhen.includes(d.cls) ? "" : "none";
+    });
+  }
+
+  /**
+   * トップバーが無い全画面表示（timer / backstage）用の小さな固定バッジ。
+   * 既定ではオフライン時のみ表示し、客席向け画面の邪魔をしない。
+   */
+  function mountFloatingBadge(opts) {
+    opts = opts || {};
+    const el = document.createElement("div");
+    el.id = "rb-sync-badge-float";
+    document.body.appendChild(el);
+    bindSyncBadge(el, { className: "floating", onlyWhen: opts.onlyWhen || ["offline"] });
   }
 
   /**
@@ -106,5 +161,5 @@
   }
 
   global.RB = global.RB || {};
-  global.RB.Nav = { renderTopbar, guardProductionMode, PAGES };
+  global.RB.Nav = { renderTopbar, guardProductionMode, mountFloatingBadge, PAGES };
 })(window);
