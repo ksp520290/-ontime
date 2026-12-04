@@ -40,10 +40,19 @@
 <script src="js/storage.js"></script>
 <script src="js/timer-engine.js"></script>
 <script src="js/sync.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/util.js"></script>
 <script>
   const { Store, Timer } = RB;
   const { escapeHtml } = RB.Util;
+
+  // 通信が切れたときだけ小さく警告を出す（舞台袖の表示が止まっていないか一目でわかるように）
+  RB.Nav.mountFloatingBadge();
+
+  function firstLine(text, max) {
+    const line = String(text || "").split("\n")[0].trim();
+    return line.slice(0, max) + (line.length > max || String(text || "").includes("\n") ? " …" : "");
+  }
 
   function render(state) {
     const timing = Timer.computeTiming(state);
@@ -79,18 +88,24 @@
     const startIdx = Math.max(0, loadedIdx === -1 ? 0 : loadedIdx);
     const upcoming = playable.slice(startIdx, startIdx + 6);
 
+    const nxt = Timer.nextPlayable(state, state.playback.loadedId);
     document.getElementById("b-queue").innerHTML =
       upcoming
-        .map(
-          (e, i) => `
-        <div class="queue-item ${e.id === state.playback.loadedId ? "current" : ""}">
+        .map((e, i) => {
+          const isNext = nxt && nxt.id === e.id;
+          // 次のキューだけ、舞台袖向けに上手メモの要点を添える
+          const kamite = isNext && e.memoKamite ? `<div class="pin-notes"><span class="pin-note"><b>上手</b>${escapeHtml(firstLine(e.memoKamite, 26))}</span></div>` : "";
+          return `
+        <div class="queue-item ${e.id === state.playback.loadedId ? "current" : ""} ${isNext ? "next-up" : ""}">
           <div class="idx">${startIdx + i + 1}</div>
           <div class="info">
+            ${isNext ? '<span style="color:var(--accent-amber);font-weight:700;letter-spacing:1px;">NEXT</span>' : ""}
             <b>${escapeHtml(e.title) || "（無題）"}</b>
             <span>${escapeHtml(e.presenter)}　${Timer.formatSeconds(e.duration)}</span>
+            ${kamite}
           </div>
-        </div>`
-        )
+        </div>`;
+        })
         .join("") || `<div class="empty-hint">進行表がまだありません</div>`;
 
     const msgEl = document.getElementById("b-message");

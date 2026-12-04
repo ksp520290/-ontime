@@ -40,7 +40,7 @@
         <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
       </div>
 
-      <div class="panel">
+      <div class="panel scroll-x">
         <table class="rundown" id="rundown-table">
           <thead><tr id="head-row"></tr></thead>
           <tbody id="rows"></tbody>
@@ -87,7 +87,7 @@
         btn.classList.toggle("active", tabs[key]);
         document.getElementById("lighting-toolbar").style.display = tabs.lighting ? "flex" : "none";
         document.getElementById("sound-toolbar").style.display = tabs.sound ? "flex" : "none";
-        render(Store.getState());
+        render(Store.getState(), true);
       });
     });
 
@@ -98,15 +98,37 @@
       });
     }
 
-    function render(state) {
-      headRow.innerHTML = Rundown.techHeaderCells(tabs, true);
+    // ---- 再描画の制御 ----
+    // 行の入力欄（input / textarea）に触っている最中は rowsEl.innerHTML を書き換えない。
+    // 書き換えるとフォーカスと入力中の文字が失われるため。
+    // スキップした分は pendingRender に積み、フォーカスが外れた後に最新の state で反映する。
+    let pendingRender = false;
+    let lastHeadHtml = "";
 
-      const schedule = Timer.buildSchedule(state);
-      const cueMap = Timer.buildCueNumbers(state);
+    function isEditingRows() {
+      const a = document.activeElement;
+      return !!a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+    }
+
+    /** 破壊的でない更新（合計時間・ツールバー・見出し） */
+    function renderChrome(state) {
+      const headHtml = Rundown.techHeaderCells(tabs, true);
+      if (headHtml !== lastHeadHtml) {
+        headRow.innerHTML = headHtml;
+        lastHeadHtml = headHtml;
+      }
       const total = Timer.totalRuntime(state);
       document.getElementById("hdr-total").textContent = "合計 " + Timer.formatSeconds(total, { forceHours: total >= 3600 });
       emptyHint.style.display = state.events.length ? "none" : "block";
+      document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
+      document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
+        b.classList.toggle("active", !!state.lighting[b.dataset.light]);
+      });
+    }
 
+    function renderRows(state) {
+      const schedule = Timer.buildSchedule(state);
+      const cueMap = Timer.buildCueNumbers(state);
       rowsEl.innerHTML = state.events
         .map((e, idx) =>
           Rundown.renderFullRow(e, idx, {
@@ -119,14 +141,21 @@
           })
         )
         .join("");
-
-      document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
-      document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
-        b.classList.toggle("active", !!state.lighting[b.dataset.light]);
-      });
+      pendingRender = false;
     }
 
-    Store.subscribe(render);
+    /** force=true はユーザー操作（タブ切替・メモ展開など）による明示的な再描画 */
+    function render(state, force) {
+      renderChrome(state);
+      if (force !== true && isEditingRows()) {
+        pendingRender = true; // 入力中は行を再描画しない
+        Rundown.patchTimes(rowsEl, state); // 開始／終了時刻の文字だけ更新（入力欄には触れない）
+        return;
+      }
+      renderRows(state);
+    }
+
+    Store.subscribe((state) => render(state));
 
     const debouncedText = debounce((id, field, value) => fieldUpdate(id, field, value), 250);
     const debouncedMemo = debounce((id, field, value) => fieldUpdate(id, field, value), 300);
@@ -160,8 +189,12 @@
     rowsEl.addEventListener("click", (ev) => {
       const memoOpen = ev.target.closest("[data-memo-open]");
       if (memoOpen) {
-        tapOpenIds.add(memoOpen.dataset.memoOpen);
-        render(Store.getState());
+        const key = memoOpen.dataset.memoOpen; // "<id>:<field>"
+        tapOpenIds.add(key);
+        render(Store.getState(), true);
+        const sep = key.indexOf(":");
+        const ta = rowsEl.querySelector(`textarea[data-memo-field="${key.slice(sep + 1)}"][data-id="${key.slice(0, sep)}"]`);
+        if (ta) ta.focus();
         return;
       }
       const curtainBtn = ev.target.closest("[data-curtain]");
@@ -173,15 +206,29 @@
       if (!btn) return;
       const id = btn.dataset.id;
       const act = btn.dataset.act;
+      const target = Store.getState().events.find((e) => e.id === id);
+      if (!target) return;
+      const label = target.title || "（無題）";
+
+      // 重要操作のみ確認する（削除・スキップ切替）。並べ替えは即時。
+      if (act === "del" && !confirm(`「${label}」を削除しますか？`)) return;
+      if (act === "skip") {
+        const msg = target.skip ? `「${label}」のスキップを解除しますか？` : `「${label}」をスキップ扱いにしますか？（進行・所要時間の計算から外れます）`;
+        if (!confirm(msg)) return;
+      }
+
       Store.update((s) => {
         const idx = s.events.findIndex((e) => e.id === id);
         if (idx === -1) return;
         if (act === "del") {
-          if (!confirm("この行を削除しますか？")) return;
           s.events.splice(idx, 1);
           if (s.playback.loadedId === id) {
             s.playback.loadedId = null;
             s.playback.state = "stop";
+            s.playback.startedAt = null;
+            s.playback.elapsedBeforeStart = 0;
+            s.playback.addedTime = 0;
+            s.playback.action = "stop";
           }
         } else if (act === "up" && idx > 0) {
           [s.events[idx - 1], s.events[idx]] = [s.events[idx], s.events[idx - 1]];
@@ -193,16 +240,35 @@
       });
     });
 
-    // フォーカスが外れたら memo セルを閉じる（現在再生中の行は常に開いたまま）
+    // ボタン操作の前に入力欄を確実に blur する（Safari 等はボタンを押しても入力欄のフォーカスが残るため）。
+    // blur 後に実行されるクリック処理の Store.update は通常どおり再描画される。
+    document.addEventListener(
+      "click",
+      (ev) => {
+        const a = document.activeElement;
+        if (a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && !ev.target.closest("input,textarea,select")) {
+          a.blur();
+        }
+      },
+      true
+    );
+
+    // フォーカスが外れたら、(1) memo セルを閉じ、(2) 入力中にスキップしていた再描画を反映する。
+    // memo を閉じる処理と再描画は1か所にまとめ、フォーカスが別の入力欄へ移っただけなら何もしない。
+    let focusoutTimer = null;
     rowsEl.addEventListener(
       "focusout",
       (ev) => {
-        const ta = ev.target;
-        if (!ta.dataset || !ta.dataset.memoField) return;
-        const key = ta.dataset.id + ":" + ta.dataset.memoField;
-        setTimeout(() => {
-          tapOpenIds.delete(key);
-          render(Store.getState());
+        const t = ev.target;
+        if (!t || !t.dataset) return;
+        if (t.dataset.memoField) {
+          tapOpenIds.delete(t.dataset.id + ":" + t.dataset.memoField);
+          pendingRender = true; // memo を閉じるには再描画が必要
+        }
+        clearTimeout(focusoutTimer);
+        focusoutTimer = setTimeout(() => {
+          if (isEditingRows()) return; // 別の入力欄に移っただけ
+          if (pendingRender) renderRows(Store.getState());
         }, 150);
       },
       true

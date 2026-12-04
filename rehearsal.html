@@ -149,6 +149,7 @@
     };
     function delItem() {
       if (!selItem) return;
+      if (!confirm("選択中の画像を削除しますか？")) return;
       work.items = work.items.filter((i) => i.id !== selItem);
       selItem = null;
       renderStage();

@@ -6,12 +6,14 @@
 <title>Runtime Board — オペレーター</title>
 <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
+<body class="page-operator">
 <div class="app">
   <div id="nav-mount"></div>
 
   <main>
     <div class="container">
+      <!-- 現在 / 次 ピン留めステータスバー（キューシートをスクロールしても常に見える） -->
+      <div id="pinbar"></div>
       <div class="operator-layout">
 
         <!-- 左: 現在の進行タイマー -->
@@ -70,7 +72,7 @@
         </div>
 
         <!-- 右: キューシート -->
-        <div class="panel">
+        <div class="panel scroll-x">
           <div class="panel-head"><h2>キューシート（司会を含む全項目）</h2></div>
           <table class="rundown">
             <thead>
@@ -78,8 +80,8 @@
                 <th style="width:26px;">キュー</th>
                 <th style="width:16px;"></th>
                 <th>タイトル / 副題</th>
-                <th style="width:100px;">出演</th>
-                <th style="width:130px;">メモ</th>
+                <th class="col-presenter">出演・担当</th>
+                <th class="col-note">メモ</th>
                 <th style="width:60px;">時間</th>
                 <th style="width:56px;">開始</th>
                 <th style="width:56px;">終了</th>
@@ -112,36 +114,46 @@
 
   const cueRows = document.getElementById("cue-rows");
   const emptyHint = document.getElementById("empty-hint");
+  const pin = Rundown.mountPinBar(document.getElementById("pinbar"));
+
+  // 「次へ」で、残りがこの秒数を超えるキューを飛ばすときだけ確認する（通常の送りは即時）
+  const SKIP_CONFIRM_REMAINING_SEC = 30;
+
+  /** 進行中（再生中、または一時停止でも経過あり）のキューがあるか */
+  function cueInProgress(state) {
+    const t = Timer.computeTiming(state);
+    return state.playback.state === "play" || (state.playback.state === "pause" && t.elapsed > 0.5);
+  }
+  function confirmInterrupt(msg) {
+    return !cueInProgress(Store.getState()) || confirm(msg);
+  }
 
   function renderCueSheet(state) {
     const schedule = Timer.buildSchedule(state);
     const cueMap = Timer.buildCueNumbers(state);
     const playable = Timer.playableEvents(state);
+    const nxt = Timer.nextPlayable(state, state.playback.loadedId);
     emptyHint.style.display = playable.length ? "none" : "block";
 
     cueRows.innerHTML = state.events
-      .map((e, idx) => {
-        const row = Rundown.renderFullRow(e, idx, {
+      .map((e, idx) =>
+        Rundown.renderFullRow(e, idx, {
           schedule,
           cueMap,
           editable: false,
           showActions: true,
           tabs: {},
           currentId: state.playback.loadedId,
+          playState: state.playback.state,
+          nextId: nxt ? nxt.id : null,
           tapOpenIds: new Set(),
-        });
-        if (e.type === "block") return row;
-        const status = state.playback.loadedId === e.id ? (state.playback.state === "play" ? "playing" : "loaded") : "";
-        return row.replace('class="event-row', `class="event-row ${status}`).replace(
-          "</td></tr>",
-          `</td>
-            <div class="row" style="justify-content:flex-end;gap:4px;margin-top:2px;">
-              <button class="icon-btn" data-act="load" data-id="${e.id}" title="ロード">⏏</button>
-              <button class="icon-btn" data-act="playnow" data-id="${e.id}" title="このキューから再生">▶</button>
-            </div>
-          </td></tr>`
-        );
-      })
+          rowActions: (ev) =>
+            `<div class="row" style="justify-content:flex-end;gap:4px;margin-top:2px;">
+              <button class="icon-btn" data-act="load" data-id="${ev.id}" title="ロード">⏏</button>
+              <button class="icon-btn" data-act="playnow" data-id="${ev.id}" title="このキューから再生">▶</button>
+            </div>`,
+        })
+      )
       .join("");
   }
 
@@ -195,49 +207,85 @@
   function render(state) {
     renderCueSheet(state);
     updateTimerDisplay(state);
+    pin.update(state);
   }
 
   Store.subscribe(render);
-  setInterval(() => updateTimerDisplay(Store.getState()), 250);
+  // 残り時間は同期された基準タイムスタンプから端末ごとに算出する（経過数値は送受信しない）
+  setInterval(() => {
+    const st = Store.getState();
+    updateTimerDisplay(st);
+    pin.update(st);
+  }, 250);
 
   cueRows.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-act]");
-    if (btn) {
-      const id = btn.dataset.id;
-      if (btn.dataset.act === "load") Store.update((s) => Timer.loadEvent(s, id));
-      if (btn.dataset.act === "playnow") Store.update((s) => Timer.playEvent(s, id));
-      if (btn.dataset.act === "skip")
-        Store.update((s) => {
-          const e = s.events.find((x) => x.id === id);
-          if (e) e.skip = !e.skip;
-        });
-      if (btn.dataset.act === "del") {
-        if (confirm("この行を削除しますか？")) {
-          Store.update((s) => {
-            s.events = s.events.filter((x) => x.id !== id);
-            if (s.playback.loadedId === id) {
-              s.playback.loadedId = null;
-              s.playback.state = "stop";
-            }
-          });
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const act = btn.dataset.act;
+    const target = Store.getState().events.find((x) => x.id === id);
+    if (!target) return;
+    const label = target.title || "（無題）";
+
+    if (act === "load") {
+      if (Store.getState().playback.loadedId !== id && !confirmInterrupt(`進行中のキューを中断して「${label}」をロードしますか？`)) return;
+      Store.update((s) => Timer.loadEvent(s, id));
+    }
+    if (act === "playnow") {
+      if (!confirmInterrupt(`進行中のキューを中断して「${label}」から再生しますか？`)) return;
+      Store.update((s) => Timer.playEvent(s, id));
+    }
+    // 強制スキップ（スキップ切り替え）
+    if (act === "skip") {
+      const msg = target.skip ? `「${label}」のスキップを解除しますか？` : `「${label}」をスキップ扱いにしますか？（進行・所要時間の計算から外れます）`;
+      if (!confirm(msg)) return;
+      Store.update((s) => {
+        const e = s.events.find((x) => x.id === id);
+        if (e) e.skip = !e.skip;
+      });
+    }
+    // 項目削除
+    if (act === "del") {
+      if (!confirm(`「${label}」を削除しますか？`)) return;
+      Store.update((s) => {
+        s.events = s.events.filter((x) => x.id !== id);
+        if (s.playback.loadedId === id) {
+          s.playback.loadedId = null;
+          s.playback.state = "stop";
+          s.playback.startedAt = null;
+          s.playback.elapsedBeforeStart = 0;
+          s.playback.addedTime = 0;
+          s.playback.action = "stop";
         }
-      }
-      if (btn.dataset.act === "up" || btn.dataset.act === "down") {
-        Store.update((s) => {
-          const idx = s.events.findIndex((x) => x.id === id);
-          if (btn.dataset.act === "up" && idx > 0) [s.events[idx - 1], s.events[idx]] = [s.events[idx], s.events[idx - 1]];
-          if (btn.dataset.act === "down" && idx < s.events.length - 1)
-            [s.events[idx + 1], s.events[idx]] = [s.events[idx], s.events[idx + 1]];
-        });
-      }
+      });
+    }
+    if (act === "up" || act === "down") {
+      Store.update((s) => {
+        const idx = s.events.findIndex((x) => x.id === id);
+        if (act === "up" && idx > 0) [s.events[idx - 1], s.events[idx]] = [s.events[idx], s.events[idx - 1]];
+        if (act === "down" && idx < s.events.length - 1) [s.events[idx + 1], s.events[idx]] = [s.events[idx], s.events[idx + 1]];
+      });
     }
   });
 
   document.getElementById("btn-play").addEventListener("click", () => Store.update((s) => Timer.play(s)));
   document.getElementById("btn-pause").addEventListener("click", () => Store.update((s) => Timer.pause(s)));
-  document.getElementById("btn-stop").addEventListener("click", () => Store.update((s) => Timer.stop(s)));
-  document.getElementById("btn-next").addEventListener("click", () => Store.update((s) => Timer.advance(s)));
+  // リセット（停止＝経過と＋/−調整を初期化）
+  document.getElementById("btn-stop").addEventListener("click", () => {
+    if (Store.getState().playback.state !== "stop" && !confirm("タイマーを停止してリセットしますか？（経過時間と＋/−調整が初期化されます）")) return;
+    Store.update((s) => Timer.stop(s));
+  });
+  // 次へ：通常の送りは即時。残りが大きいキューを飛ばすときだけ確認する（強制スキップ）
+  document.getElementById("btn-next").addEventListener("click", () => {
+    const st = Store.getState();
+    const t = Timer.computeTiming(st);
+    if (st.playback.state === "play" && t.event && t.remaining > SKIP_CONFIRM_REMAINING_SEC) {
+      if (!confirm(`「${t.event.title || "（無題）"}」はあと ${Timer.formatSeconds(t.remaining)} 残っています。飛ばして次へ進みますか？`)) return;
+    }
+    Store.update((s) => Timer.advance(s));
+  });
   document.getElementById("btn-prev").addEventListener("click", () => {
+    if (!confirmInterrupt("進行中のキューを中断して前のキューへ戻りますか？")) return;
     Store.update((s) => {
       const playable = Timer.playableEvents(s).filter((e) => !e.skip);
       const idx = playable.findIndex((e) => e.id === s.playback.loadedId);

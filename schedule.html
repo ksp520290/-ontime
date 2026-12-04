@@ -149,6 +149,7 @@
     $("day-text").addEventListener("input", saveDay);
     $("day-clear").onclick = () => {
       if (!selKey) return;
+      if (!confirm("この日の予定を削除しますか？")) return;
       Store.update((s) => delete s.schedule.calendar[selKey]);
       $("day-title").value = "";
       $("day-text").value = "";
@@ -179,7 +180,12 @@
     $("coop-text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") addCoop(); });
     $("coop-list").addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-coop-del]");
-      if (b) Store.update((s) => (s.schedule.coop = s.schedule.coop.filter((c) => c.id !== b.dataset.coopDel)));
+      if (!b) return;
+      const item = Store.getState().schedule.coop.find((c) => c.id === b.dataset.coopDel);
+      if (!item) return;
+      const preview = (item.text || "").slice(0, 30);
+      if (!confirm(`連携事項「${preview}${(item.text || "").length > 30 ? "…" : ""}」を削除しますか？`)) return;
+      Store.update((s) => (s.schedule.coop = s.schedule.coop.filter((c) => c.id !== b.dataset.coopDel)));
     });
 
     function addTodo() {
@@ -202,6 +208,9 @@
       if (!t) return;
       const id = t.dataset.id;
       if (t.dataset.act === "del") {
+        const todo = Store.getState().schedule.todos.find((x) => x.id === id);
+        if (!todo) return;
+        if (!confirm(`Todo「${(todo.text || "").slice(0, 30)}」を削除しますか？`)) return;
         Store.update((s) => {
           s.schedule.todos = s.schedule.todos.filter((x) => x.id !== id);
         });
