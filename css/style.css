@@ -1793,3 +1793,93 @@ html.tut-open {
 .ext-note {
   margin: 0;
 }
+
+
+/* ===========================================================
+   エクスポート（Excel / PDF / ZIP）・表データ取込みモーダル
+   =========================================================== */
+.export-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rb-exp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.rb-exp-modal[hidden] {
+  display: none;
+}
+.rb-exp-card {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rb-exp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rb-exp-note {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rb-exp-note code {
+  font-family: var(--font-mono);
+  color: var(--accent-cyan);
+}
+.rb-exp-card textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.rb-exp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rb-exp-modes label {
+  font-size: 12.5px;
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rb-exp-stored {
+  font-size: 12px;
+  color: var(--text-1);
+}
+.rb-exp-stored-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+.rb-exp-actions {
+  justify-content: flex-end;
+}
+@media print {
+  .export-group,
+  .rb-exp-modal {
+    display: none !important;
+  }
+}
