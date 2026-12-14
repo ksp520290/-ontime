@@ -6,6 +6,9 @@
 <title>Runtime Board — 進行表</title>
 <link rel="stylesheet" href="css/style.css" />
 <link rel="icon" href="./icon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
 </head>
 <body>
 <div class="app">
@@ -14,6 +17,11 @@
     <div class="container">
       <div class="toolbar">
         <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
+        <span class="export-group" role="group" aria-label="エクスポート">
+          <button id="btn-export-xlsx" title="Excel（.xlsx）で出力">📊 Excel出力</button>
+          <button id="btn-export-pdf" title="印刷用PDF（A4横）で出力">📄 印刷用PDF</button>
+          <button id="btn-export-zip" title="xlsx と pdf を rundown_export.zip にまとめて出力">🗜 一括ZIP</button>
+        </span>
         <div class="spacer"></div>
         <span style="color:var(--text-2);font-size:12px;">司会の副題はタイトルをクリックすると表示されます</span>
       </div>
@@ -42,6 +50,10 @@
 <script src="js/nav.js"></script>
 <script src="js/rundown-render.js"></script>
 <script src="js/util.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="js/export.js"></script>
 <script>
   const { Store, Timer } = RB;
   RB.Nav.renderTopbar(document.getElementById("nav-mount"));

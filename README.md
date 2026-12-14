@@ -189,3 +189,10 @@ ver.2.0：リアルタイム同期・本番モード・技術者用タブの導�
        }
      }
    }
+
+
+## エクスポート / 取込み（Excel・PDF・ZIP）
+
+- `editor.html` と `rundown-view.html` のツールバーから **Excel出力 / 印刷用PDF / 一括ZIP** をダウンロードできます（フロントエンドのみで動作。CDN: xlsx-js-style / jsPDF / JSZip）。
+- `editor.html` の **表データ取込** で CSV・TSV・JSON・xlsx を取り込めます（現在の進行表へ追加／置換、または出力用の別シートとして保管）。
+- 実装は `js/export.js`（`RB.Export`）。見出しは `時間_予定` のようにフラット化、時刻は文字列、`(要確認)` / `[判読不可]` は青文字で出力されます。
