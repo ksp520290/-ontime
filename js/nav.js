@@ -3,6 +3,9 @@
    =========================================================== */
 
 (function (global) {
+  // このスクリプト自身のURL（同じフォルダの tutorial.js を読み込むために、実行中に控えておく）
+  const NAV_SRC = (document.currentScript && document.currentScript.src) || "";
+
   // group: home | prod | other。ext:true は新しいタブで開く外部リンク
   const BROADCAST_URL = "https://ksp520290.github.io/broadcastGroup/";
   const PAGES = [
@@ -42,6 +45,7 @@
       <div class="project-name" id="rb-project-name">-</div>
       <nav class="topnav" id="rb-groups"></nav>
       <div class="sync-badge local" id="rb-sync-badge" role="status" aria-live="polite"></div>
+      <button type="button" class="guide-btn" id="rb-guide-btn" title="このページの操作ガイドを最初から見る" aria-label="操作ガイドを表示">？&nbsp;<span class="gb-label">ガイド</span></button>
     `;
     const sub = document.createElement("div");
     sub.className = "subbar";
@@ -79,6 +83,30 @@
     });
 
     bindSyncBadge(bar.querySelector("#rb-sync-badge"));
+
+    // ？ ガイド: そのページのチュートリアルをいつでも最初から再生（本番モード中でも手動なら表示可）
+    bar.querySelector("#rb-guide-btn").addEventListener("click", openGuide);
+    loadTutorial(); // 初回アクセス時の自動表示は tutorial.js 側が判定する
+  }
+
+  // ---------------- チュートリアル（js/tutorial.js）の読み込みと起動 ----------------
+
+  let tutorialScript = null;
+
+  /** tutorial.js を一度だけ読み込む。読み込み済み／完了後に cb を呼ぶ */
+  function loadTutorial(cb) {
+    if (global.RB.Tutorial) { if (cb) cb(); return; }
+    if (!tutorialScript) {
+      tutorialScript = document.createElement("script");
+      tutorialScript.src = NAV_SRC ? NAV_SRC.replace(/nav\.js([?#].*)?$/, "tutorial.js") : "js/tutorial.js";
+      tutorialScript.async = true;
+      document.head.appendChild(tutorialScript);
+    }
+    if (cb) tutorialScript.addEventListener("load", cb, { once: true });
+  }
+
+  function openGuide() {
+    loadTutorial(() => global.RB.Tutorial && global.RB.Tutorial.start());
   }
 
   // ---------------- 接続状態バッジ（全ページ共通） ----------------
@@ -131,6 +159,25 @@
     el.id = "rb-sync-badge-float";
     document.body.appendChild(el);
     bindSyncBadge(el, { className: "floating", onlyWhen: opts.onlyWhen || ["offline"] });
+    if (opts.guide) mountFloatingGuide();
+  }
+
+  /**
+   * トップバーが無い画面（backstage）用の小さな「？ ガイド」ボタン。
+   * 客席向けの timer では呼ばない（mountFloatingBadge({ guide: true }) を指定した画面だけ）。
+   */
+  function mountFloatingGuide() {
+    if (document.getElementById("rb-guide-float")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = "rb-guide-float";
+    b.className = "guide-btn floating";
+    b.title = "このページの操作ガイドを最初から見る";
+    b.setAttribute("aria-label", "操作ガイドを表示");
+    b.innerHTML = "？&nbsp;ガイド";
+    b.addEventListener("click", openGuide);
+    document.body.appendChild(b);
+    loadTutorial();
   }
 
   /**
@@ -161,5 +208,5 @@
   }
 
   global.RB = global.RB || {};
-  global.RB.Nav = { renderTopbar, guardProductionMode, mountFloatingBadge, PAGES };
+  global.RB.Nav = { renderTopbar, guardProductionMode, mountFloatingBadge, mountFloatingGuide, openGuide, PAGES };
 })(window);
