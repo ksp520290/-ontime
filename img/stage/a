@@ -1,1 +1,10 @@
-aa
+{
+  "apiKey": "AIzaSyByeWfzuRAzFJH_8M8_KFr9AbtOS8c_DfM",
+  "authDomain": "broadcastgroup-52.firebaseapp.com",
+  "databaseURL": "https://broadcastgroup-52-default-rtdb.firebaseio.com",
+  "projectId": "broadcastgroup-52",
+  "storageBucket": "broadcastgroup-52.firebasestorage.app",
+  "messagingSenderId": "482904843226",
+  "appId": "1:482904843226:web:acca49188c09d4d66756e3",
+  "measurementId": "G-CVX350J15N"
+}
