@@ -35,6 +35,18 @@
           </div>
         </div>
         <div>
+          <!-- ④ 外部ツール連携（※未実装：ボタンと案内のみ。実処理は js/integrations.js に枠だけ用意） -->
+          <div class="panel" id="ext-integrations" style="margin-bottom:10px;">
+            <div class="panel-head"><h2>外部ツール連携</h2><span class="rh-soon" style="margin-left:8px;">準備中</span></div>
+            <div class="panel-body">
+              <div class="ext-row">
+                <button type="button" class="ext-btn" id="btn-gcal">📅 Googleカレンダー連携（準備中）</button>
+                <button type="button" class="ext-btn" id="btn-classroom">🎓 Classroomへ投稿（準備中）</button>
+              </div>
+              <div class="ext-note" id="ext-note" role="status" hidden></div>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel-head"><h2>連携内容</h2></div>
             <div class="panel-body">
@@ -72,11 +84,28 @@
 <script src="js/sync.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/util.js"></script>
+<script src="js/integrations.js"></script>
 <script>
   const { Store } = RB;
   const { debounce, escapeHtml } = RB.Util;
 
   RB.Nav.renderTopbar(document.getElementById("nav-mount"));
+
+  // ④ 外部連携（未実装）: クリックしたら案内を出すだけ。実処理は将来 js/integrations.js の関数に実装する
+  (function () {
+    const note = document.getElementById("ext-note");
+    let timer = null;
+    function pending(fn) {
+      fn({}); // 将来用の口（現状は何もしない）
+      note.textContent = RB.Integrations.PENDING_MESSAGE;
+      note.hidden = false;
+      RB.Util.toast(RB.Integrations.PENDING_MESSAGE);
+      clearTimeout(timer);
+      timer = setTimeout(() => { note.hidden = true; }, 8000);
+    }
+    document.getElementById("btn-gcal").addEventListener("click", () => pending(syncToGoogleCalendar));
+    document.getElementById("btn-classroom").addEventListener("click", () => pending(postToGoogleClassroom));
+  })();
   if (RB.Nav.guardProductionMode(false)) {
     document.getElementById("page-content").style.display = "none";
   } else {

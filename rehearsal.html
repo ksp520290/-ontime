@@ -26,11 +26,40 @@
       </div>
 
       <div class="rehearsal-layout">
-        <div class="panel">
-          <div class="panel-head"><h2>本日の進行表</h2></div>
-          <div id="rh-list"></div>
+        <div class="rh-side">
+          <div class="panel" id="rh-list-panel">
+            <div class="panel-head"><h2>本日の進行表</h2></div>
+            <div id="rh-list"></div>
+          </div>
+
+          <!-- ② 舞台状態（緞帳・司会・全照）: 2×2×2 = 8パターンの画像を切り替える -->
+          <div class="panel" id="stage-ctrl">
+            <div class="panel-head"><h2>舞台状態</h2><span class="rh-code" id="stage-code" title="現在のパターン（緞帳・司会・全照の順 / 1=有 0=無）">111</span></div>
+            <div class="panel-body">
+              <div class="stage-toggle">
+                <div class="lbl"><b>緞帳</b><small id="lbl-curtain">有（閉）</small></div>
+                <label class="switch"><input type="checkbox" id="tg-curtain" aria-label="緞帳" /><span class="slider"></span></label>
+              </div>
+              <div class="stage-toggle">
+                <div class="lbl"><b>司会（演台・司会者）</b><small id="lbl-host">有</small></div>
+                <label class="switch"><input type="checkbox" id="tg-host" aria-label="司会" /><span class="slider"></span></label>
+              </div>
+              <div class="stage-toggle">
+                <div class="lbl"><b>全照（全体照明）</b><small id="lbl-light">有（明転）</small></div>
+                <label class="switch"><input type="checkbox" id="tg-light" aria-label="全照" /><span class="slider"></span></label>
+              </div>
+              <div class="stage-hint" id="stage-hint"></div>
+              <div class="stage-hint dim">オンで 有（緞帳＝閉 / 司会＝あり / 全照＝明転）。シーンごとに状態を自動保存し、シーン選択時に自動で切り替わります。<br />自前の画像は <code>img/stage/111.png</code>（または .jpg）のように、緞帳・司会・全照の順で 1/0 を並べた名前で置くと差し替わります。</div>
+            </div>
+          </div>
         </div>
         <div>
+          <!-- ビュー切り替え（③ 360度ビューは未実装・導線のみ） -->
+          <div class="rh-views" role="tablist" aria-label="ステージ表示の切り替え">
+            <button type="button" class="rh-tab active" id="view-2d" role="tab" aria-selected="true">ステージ画像</button>
+            <button type="button" class="rh-tab pending" id="view-360" role="tab" aria-selected="false">360度ステージビュー<span class="rh-soon">準備中</span></button>
+          </div>
+          <div class="rh-notice" id="view360-notice" role="status" hidden>※この機能は現在未実装です（将来的にピアノ・白台・スクリーン・マイク等の360度配置確認ビュー、または外部360度シミュレーターとの連携機能を追加予定）</div>
           <div id="stage"></div>
           <div style="color:var(--text-2);font-size:12px;margin-top:6px;">
             画像はドラッグで移動、選択して右下の■で拡大縮小できます。Deleteキーで削除。「舞台を保存」で選択中のタイトルに背景・配置を記憶します。
@@ -46,6 +75,7 @@
 <script src="js/sync.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/util.js"></script>
+<script src="js/stage-images.js"></script>
 <script>
   const { Store, Timer } = RB;
   const { escapeHtml, toast } = RB.Util;
@@ -63,7 +93,34 @@
       catch (e) { toast("保存容量を超えました。画像を小さくするか、古い履歴を削除してください"); return false; }
     };
 
+    // ===================================================================
+    // ② 舞台状態（緞帳・司会・全照）— 2×2×2 = 8 パターン
+    //    シーン（進行表の行）ごとに状態を保存し、選択時に自動で切り替える。
+    //    保存形式: { [eventId]: { curtain: 0|1, host: 0|1, light: 0|1 } }
+    //    （画像データを含む HKEY とは別キー。トグル操作のたびに自動保存される）
+    // ===================================================================
+    const SKEY = "runtimeboard_rehearsal_stage_v1";
+    const DEFAULT_STAGE_STATE = { curtain: 1, host: 1, light: 1 }; // 未設定シーンの初期状態 = 111
+    const loadStageMap = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } };
+    const saveStageMap = (m) => { try { localStorage.setItem(SKEY, JSON.stringify(m)); } catch (e) { toast("舞台状態を保存できませんでした"); } };
+    const SI = RB.StageImages;
+
+    // ===================================================================
+    // ③ 【未実装】360度ステージビューアー（拡張準備のみ）
+    //    現在はボタン（タブ）と案内メッセージだけ。ここから先は将来実装する。
+    // ===================================================================
+    /** 将来、360度ビューに配置する備品の既定リスト（※未実装：現状どこからも使われない） */
+    const DEFAULT_STAGE_PROPS = ["piano", "white_platform", "screen", "mic"]; // ピアノ / 白台 / スクリーン / マイク
+    /** 将来用の設定の枠 */
+    const STAGE_VIEWER_360 = { enabled: false, mode: "internal" /* "internal" | "external" */, externalUrl: "" };
+    /**
+     * 【未実装】360度ステージビューアーを初期化する。
+     * @param {string[]} stageObjects 配置する備品IDの配列（例: DEFAULT_STAGE_PROPS）
+     */
+    function init360StageViewer(stageObjects) { /* TODO: 未実装 — 360度配置確認ビュー、または外部360度シミュレーター連携 */ }
+
     let selId = null;
+    let stageState = { ...DEFAULT_STAGE_STATE }; // 現在の舞台状態
     let work = { bg: "", items: [] }; // 編集中の舞台
     let selItem = null;
     const stage = $("stage");
@@ -88,20 +145,74 @@
       });
     }
 
+    // 現在の舞台状態に対応する基本画像（img/stage/<code>.png|jpg → 無ければ組み込みSVG）
+    function stageBaseHtml() {
+      if (work.bg) return ""; // 自前の背景画像を使っているときはそちらを優先
+      return `<img class="stage-base" id="stage-base" alt="舞台イメージ ${SI.codeOf(stageState)}" src="${SI.dataURI(stageState)}" draggable="false" />`;
+    }
+    function swapStageFile() {
+      if (work.bg) return;
+      const code = SI.codeOf(stageState);
+      SI.resolve(code).then((src) => {
+        const img = $("stage-base");
+        if (img && SI.codeOf(stageState) === code && img.getAttribute("src") !== src) img.src = src;
+      });
+    }
+
     function renderStage() {
       stage.style.backgroundImage = work.bg ? `url(${work.bg})` : "none";
-      stage.innerHTML = work.items
+      stage.innerHTML = stageBaseHtml() + work.items
         .map((it) => `<div class="stage-img ${it.id === selItem ? "sel" : ""}" data-id="${it.id}" style="left:${it.x}%;top:${it.y}%;width:${it.w}%;aspect-ratio:${1 / it.ar};"><img src="${it.src}" alt="" /><span class="rz"></span></div>`)
         .join("");
+      swapStageFile();
     }
+
+    // トグル・コード表示・注意書きを現在の状態に合わせる
+    function renderStageCtrl() {
+      const L = SI.labelsOf(stageState);
+      $("tg-curtain").checked = !!stageState.curtain;
+      $("tg-host").checked = !!stageState.host;
+      $("tg-light").checked = !!stageState.light;
+      $("lbl-curtain").textContent = L.curtain;
+      $("lbl-host").textContent = L.host;
+      $("lbl-light").textContent = L.light;
+      $("stage-code").textContent = SI.codeOf(stageState);
+      $("stage-hint").textContent = work.bg ? "※背景画像を使用中のため、舞台画像ではなく状態の記録のみ行います（「背景を消す」で8パターン画像に戻ります）" : "";
+    }
+
+    function setStageState(next, persist) {
+      stageState = { curtain: next.curtain ? 1 : 0, host: next.host ? 1 : 0, light: next.light ? 1 : 0 };
+      if (persist && selId) {
+        const m = loadStageMap();
+        m[selId] = { ...stageState };
+        saveStageMap(m);
+        renderList(Store.getState());
+      }
+      renderStageCtrl();
+      renderStage();
+    }
+
+    ["curtain", "host", "light"].forEach((k) => {
+      $("tg-" + k).addEventListener("change", (ev) => setStageState({ ...stageState, [k]: ev.target.checked }, true));
+    });
+
+    // ③ 360度ビュー（未実装）: 案内メッセージのみ表示する
+    let notice360Timer = null;
+    $("view-360").addEventListener("click", () => {
+      $("view360-notice").hidden = false;
+      clearTimeout(notice360Timer);
+      notice360Timer = setTimeout(() => { $("view360-notice").hidden = true; }, 8000);
+    });
+    $("view-2d").addEventListener("click", () => { $("view360-notice").hidden = true; });
 
     function renderList(state) {
       const hist = loadHist();
+      const smap = loadStageMap();
       $("rh-list").innerHTML = state.events.length
         ? state.events
             .map((e) => {
               if (e.type === "block") return `<div style="padding:6px 10px;background:var(--bg-2);font-weight:600;font-size:12px;">${escapeHtml(e.title)}</div>`;
-              return `<div class="rh-item ${e.id === selId ? "sel" : ""}" data-id="${e.id}"><b>${escapeHtml(e.title) || "（無題）"}</b><small>${escapeHtml(e.subtitle)}</small>${hist[e.id] ? '<span class="saved">● 保存済み</span>' : ""}</div>`;
+              return `<div class="rh-item ${e.id === selId ? "sel" : ""}" data-id="${e.id}"><b>${escapeHtml(e.title) || "（無題）"}</b><small>${escapeHtml(e.subtitle)}</small>${hist[e.id] ? '<span class="saved">● 保存済み</span>' : ""}${smap[e.id] ? `<span class="rh-code mini" title="舞台状態（緞帳・司会・全照）">${SI.codeOf(smap[e.id])}</span>` : ""}</div>`;
             })
             .join("")
         : `<div class="empty-hint">進行表エディタでイベントを作成してください。</div>`;
@@ -114,6 +225,8 @@
       const h = loadHist()[id];
       work = h ? JSON.parse(JSON.stringify({ bg: h.bg, items: h.items })) : { bg: "", items: [] };
       selItem = null;
+      stageState = { ...DEFAULT_STAGE_STATE, ...(loadStageMap()[id] || {}) }; // シーンに紐づく舞台状態へ自動切り替え
+      renderStageCtrl();
       renderStage();
       renderList(Store.getState());
     }
@@ -128,7 +241,7 @@
     $("btn-item").onclick = () => need() && $("file-item").click();
     $("file-bg").onchange = async (ev) => {
       const f = ev.target.files[0];
-      if (f) { work.bg = (await readImage(f, 1600, true)).src; renderStage(); }
+      if (f) { work.bg = (await readImage(f, 1600, true)).src; renderStage(); renderStageCtrl(); }
       ev.target.value = "";
     };
     $("file-item").onchange = async (ev) => {
@@ -159,12 +272,15 @@
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Delete" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) delItem();
     });
-    $("btn-clear-bg").onclick = () => { work.bg = ""; renderStage(); };
+    $("btn-clear-bg").onclick = () => { work.bg = ""; renderStage(); renderStageCtrl(); };
     $("btn-clear-hist").onclick = () => {
-      if (!need() || !confirm("このタイトルの保存済み履歴を削除しますか？")) return;
+      if (!need() || !confirm("このタイトルの保存済み履歴（舞台状態を含む）を削除しますか？")) return;
       const h = loadHist();
       delete h[selId];
       saveHist(h);
+      const m = loadStageMap();
+      delete m[selId];
+      saveStageMap(m);
       select(selId);
     };
 
@@ -193,6 +309,8 @@
     });
 
     Store.subscribe((s) => renderList(s));
+    renderStageCtrl();
+    renderStage(); // シーン未選択でも、初期状態（111）の舞台画像をすぐ表示する
     const first = Store.getState().events.find((e) => e.type !== "block");
     if (first) select(first.id);
   }

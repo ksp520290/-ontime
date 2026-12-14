@@ -48,7 +48,7 @@
   const { escapeHtml } = RB.Util;
 
   // 通信が切れたときだけ小さく警告を出す（舞台袖の表示が止まっていないか一目でわかるように）
-  RB.Nav.mountFloatingBadge();
+  RB.Nav.mountFloatingBadge({ guide: true });
 
   function firstLine(text, max) {
     const line = String(text || "").split("\n")[0].trim();
