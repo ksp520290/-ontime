@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Runtime Board — 技術者用</title>
 <link rel="stylesheet" href="css/style.css" />
-<link rel="icon" href="./icon.ico">
 </head>
 <body>
 <div class="app">
@@ -13,9 +12,6 @@
 
   <main>
     <div class="container">
-
-      <!-- 現在 / 次 ピン留めステータスバー（スクロールしても画面上部に固定） -->
-      <div id="pinbar"></div>
 
       <div class="tab-select" id="tab-select">
         <button data-tab="basic" class="active" disabled title="常に表示されます">基本</button>
@@ -42,7 +38,7 @@
         <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
       </div>
 
-      <div class="panel scroll-x">
+      <div class="panel">
         <table class="rundown" id="rundown-table">
           <thead><tr id="head-row"></tr></thead>
           <tbody id="rows"></tbody>
@@ -64,13 +60,11 @@
   const { debounce } = RB.Util;
 
   RB.Nav.renderTopbar(document.getElementById("nav-mount"));
-  setTimeout(() => { const r = document.getElementById("rows"); if (r) Rundown.bindFlags(r); }, 0);
 
   const rowsEl = document.getElementById("rows");
   const headRow = document.getElementById("head-row");
   const emptyHint = document.getElementById("empty-hint");
   const tapOpenIds = new Set();
-  const pin = Rundown.mountPinBar(document.getElementById("pinbar"));
 
   const tabs = { kamite: false, shimote: false, lighting: false, sound: false };
 
@@ -81,7 +75,7 @@
       btn.classList.toggle("active", tabs[key]);
       document.getElementById("lighting-toolbar").style.display = tabs.lighting ? "flex" : "none";
       document.getElementById("sound-toolbar").style.display = tabs.sound ? "flex" : "none";
-      render(Store.getState(), true);
+      render(Store.getState());
     });
   });
 
@@ -92,23 +86,11 @@
     });
   }
 
-  // ---- 再描画の制御（エディタと同じ方針） ----
-  // メモ欄に入力している間は表を作り直さない。作り直すとフォーカスと入力中の文字が消える。
-  // 保留した分はフォーカスが外れた後に最新の state で反映する。
-  let pendingRender = false;
-  let lastHeadHtml = "";
+  function render(state) {
+    headRow.innerHTML = Rundown.techHeaderCells(tabs, false);
 
-  function isEditingRows() {
-    const a = document.activeElement;
-    return !!a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
-  }
-
-  function renderChrome(state) {
-    const headHtml = Rundown.techHeaderCells(tabs, false);
-    if (headHtml !== lastHeadHtml) {
-      headRow.innerHTML = headHtml;
-      lastHeadHtml = headHtml;
-    }
+    const schedule = Timer.buildSchedule(state);
+    const cueMap = Timer.buildCueNumbers(state);
     const total = Timer.totalRuntime(state);
     document.getElementById("hdr-total").textContent = "合計 " + Timer.formatSeconds(total, { forceHours: total >= 3600 });
     emptyHint.style.display = state.events.length ? "none" : "block";
@@ -117,16 +99,6 @@
     document.getElementById("now-badge-text").textContent = "現在: " + (current ? current.title || "（無題）" : "—");
     document.getElementById("now-badge").classList.toggle("on-air", state.playback.state === "play");
 
-    document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
-    document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
-      b.classList.toggle("active", !!state.lighting[b.dataset.light]);
-    });
-  }
-
-  function renderRows(state) {
-    const schedule = Timer.buildSchedule(state);
-    const cueMap = Timer.buildCueNumbers(state);
-    const nxt = Timer.nextPlayable(state, state.playback.loadedId);
     rowsEl.innerHTML = state.events
       .map((e, idx) =>
         Rundown.renderFullRow(e, idx, {
@@ -137,30 +109,19 @@
           skipOnly: true,
           tabs,
           currentId: state.playback.loadedId,
-          playState: state.playback.state,
-          nextId: nxt ? nxt.id : null,
           tapOpenIds,
         })
       )
       .join("");
-    pendingRender = false;
+
+    document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
+    document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
+      b.classList.toggle("active", !!state.lighting[b.dataset.light]);
+    });
   }
 
-  function render(state, force) {
-    renderChrome(state);
-    pin.update(state);
-    if (force !== true && isEditingRows()) {
-      pendingRender = true;
-      Rundown.patchTimes(rowsEl, state);
-      return;
-    }
-    renderRows(state);
-  }
-
-  Store.subscribe((state) => render(state));
-  // 残りカウントダウンは「基準タイムスタンプ」から各端末で算出するので、バーだけを高頻度で更新する。
-  // 表（rowsEl）はここで再描画しない（入力中の欄を壊さないため）。
-  setInterval(() => pin.update(Store.getState()), 250);
+  Store.subscribe(render);
+  setInterval(() => render(Store.getState()), 1000);
 
   const debouncedMemo = debounce((id, field, value) => fieldUpdate(id, field, value), 300);
 
@@ -172,12 +133,8 @@
   rowsEl.addEventListener("click", (ev) => {
     const memoOpen = ev.target.closest("[data-memo-open]");
     if (memoOpen) {
-      const key = memoOpen.dataset.memoOpen; // "<id>:<field>"
-      tapOpenIds.add(key);
-      render(Store.getState(), true);
-      const sep = key.indexOf(":");
-      const ta = rowsEl.querySelector(`textarea[data-memo-field="${key.slice(sep + 1)}"][data-id="${key.slice(0, sep)}"]`);
-      if (ta) ta.focus();
+      tapOpenIds.add(memoOpen.dataset.memoOpen);
+      render(Store.getState());
       return;
     }
     const curtainBtn = ev.target.closest("[data-curtain]");
@@ -190,11 +147,6 @@
     const id = btn.dataset.id;
     const act = btn.dataset.act;
     if (act === "skip") {
-      const target = Store.getState().events.find((e) => e.id === id);
-      if (!target) return;
-      const label = target.title || "（無題）";
-      const msg = target.skip ? `「${label}」のスキップを解除しますか？` : `「${label}」をスキップ扱いにしますか？（進行・所要時間の計算から外れます）`;
-      if (!confirm(msg)) return;
       Store.update((s) => {
         const ev2 = s.events.find((e) => e.id === id);
         if (ev2) ev2.skip = !ev2.skip;
@@ -203,33 +155,15 @@
     // 技術者用画面では並べ替え・削除は行わない想定（進行表エディタで行う）
   });
 
-  // ボタン操作の前に入力欄を blur（Safari 等ではボタンを押しても入力欄のフォーカスが残るため）
-  document.addEventListener(
-    "click",
-    (ev) => {
-      const a = document.activeElement;
-      if (a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && !ev.target.closest("input,textarea,select")) {
-        a.blur();
-      }
-    },
-    true
-  );
-
-  // フォーカスが外れたら memo セルを閉じ、保留していた再描画を反映する
-  let focusoutTimer = null;
   rowsEl.addEventListener(
     "focusout",
     (ev) => {
-      const t = ev.target;
-      if (!t || !t.dataset) return;
-      if (t.dataset.memoField) {
-        tapOpenIds.delete(t.dataset.id + ":" + t.dataset.memoField);
-        pendingRender = true;
-      }
-      clearTimeout(focusoutTimer);
-      focusoutTimer = setTimeout(() => {
-        if (isEditingRows()) return;
-        if (pendingRender) renderRows(Store.getState());
+      const ta = ev.target;
+      if (!ta.dataset || !ta.dataset.memoField) return;
+      const key = ta.dataset.id + ":" + ta.dataset.memoField;
+      setTimeout(() => {
+        tapOpenIds.delete(key);
+        render(Store.getState());
       }, 150);
     },
     true
