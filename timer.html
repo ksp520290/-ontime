@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Runtime Board — タイマー表示</title>
 <link rel="stylesheet" href="css/style.css" />
-<link rel="icon" href="./icon.ico">
 <style>
   body { overflow: hidden; }
   .back-link {
@@ -38,18 +37,13 @@
 <script src="js/storage.js"></script>
 <script src="js/timer-engine.js"></script>
 <script src="js/sync.js"></script>
-<script src="js/nav.js"></script>
 <script src="js/util.js"></script>
 <script>
   const { Store, Timer } = RB;
   const { escapeHtml } = RB.Util;
 
-  // 通信が切れたときだけ右下に小さく表示（客席向けの画面なので、通常時は何も出さない）
-  RB.Nav.mountFloatingBadge();
-
   function tickClock() {
-    // 端末間で時計表示も揃うよう、サーバー補正済みの時刻を使う
-    document.getElementById("wall-clock").textContent = Timer.formatClock(Timer.nowMs());
+    document.getElementById("wall-clock").textContent = Timer.formatClock(Date.now());
   }
   setInterval(tickClock, 1000);
   tickClock();

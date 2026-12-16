@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Runtime Board — 予定表</title>
 <link rel="stylesheet" href="css/style.css" />
-<link rel="icon" href="./icon.ico">
 </head>
 <body>
 <div class="app">
@@ -13,101 +12,21 @@
   <main>
     <div class="container" id="page-content">
       <div class="grid-2">
-        <div>
-          <div class="panel">
-            <div class="panel-head"><h2>カレンダー</h2></div>
-            <div class="panel-body">
-              <div class="cal-head">
-                <button class="ghost" id="cal-prev">◀</button>
-                <b id="cal-title"></b>
-                <button class="ghost" id="cal-next">▶</button>
-              </div>
-              <div class="cal-grid" id="cal-grid"></div>
-            </div>
-          </div>
-          <div class="panel" style="margin-top:10px;">
-            <div class="panel-head"><h2 id="day-head">日付を選択してください</h2></div>
-            <div class="panel-body" id="day-body" style="display:none;">
-              <div class="field"><label>タイトル</label><input type="text" id="day-title" style="width:100%;" /></div>
-              <div class="field"><label>内容</label><textarea id="day-text" rows="5" style="width:100%;"></textarea></div>
-              <button class="ghost" id="day-clear">この日の予定を削除</button>
-            </div>
+        <div class="panel">
+          <div class="panel-head"><h2>連携内容</h2></div>
+          <div class="panel-body">
+            <textarea id="notes" rows="16" placeholder="関係部署との連携事項、共有事項、注意点などを自由に記入してください…" style="width:100%;"></textarea>
           </div>
         </div>
-        <div>
-          <!-- ④ 外部ツール連携（Googleカレンダー / Google Classroom） -->
-          <div class="panel" id="ext-integrations" style="margin-bottom:10px;">
-            <div class="panel-head"><h2>外部ツール連携（Google）</h2></div>
-            <div class="panel-body">
-              <details id="g-setup">
-                <summary style="cursor:pointer;font-weight:600;">① 接続設定（初回のみ）</summary>
-                <div class="field"><label>OAuth クライアントID（GCPで作成。README参照）</label>
-                  <input type="text" id="g-client" placeholder="xxxxxxxx.apps.googleusercontent.com" style="width:100%;" /></div>
-                <div class="field"><label>カレンダーID（通常は primary）</label>
-                  <input type="text" id="g-cal" value="primary" style="width:100%;" /></div>
-                <div class="ext-row"><button type="button" class="ghost" id="g-save">設定を保存</button>
-                  <button type="button" class="ghost" id="g-signout">Googleからサインアウト</button></div>
-              </details>
-
-              <h3 style="margin:12px 0 6px;font-size:13px;">📅 Googleカレンダーへ登録</h3>
-              <div class="ext-row">
-                <label>開始 <input type="time" id="g-start" /></label>
-                <label>終了 <input type="time" id="g-end" /></label>
-                <label>通知 <select id="g-remind"><option value="">既定</option><option value="10">10分前</option><option value="60">1時間前</option><option value="1440">前日</option></select></label>
-              </div>
-              <div class="ext-row">
-                <button type="button" class="ext-btn" id="btn-gcal">📅 選択日の予定を登録</button>
-                <button type="button" class="ext-btn" id="btn-gcal-month">📆 この月の予定を一括登録</button>
-              </div>
-              <div class="ext-row">
-                <button type="button" class="ext-btn" id="btn-gcal-run">🎬 進行表（本番）を選択日に登録</button>
-                <label style="font-size:12px;"><input type="checkbox" id="g-percue" /> 各キューも個別に登録</label>
-              </div>
-              <div class="ext-note" style="margin:4px 0;">時刻を空にすると終日予定になります。同じ予定は再登録しても重複せず更新されます。</div>
-
-              <h3 style="margin:12px 0 6px;font-size:13px;">🎓 Google Classroom へお知らせ投稿</h3>
-              <div class="ext-row">
-                <select id="g-course" style="flex:1;min-width:160px;"><option value="">（クラス未取得）</option></select>
-                <button type="button" class="ghost" id="g-courses">クラス一覧を取得</button>
-              </div>
-              <textarea id="g-post-text" rows="7" style="width:100%;" placeholder="「本文を自動整形」で、選択日の予定・連携事項から文面を作ります。編集してから投稿できます。"></textarea>
-              <div class="ext-row">
-                <button type="button" class="ghost" id="g-format">✍ 本文を自動整形</button>
-                <label style="font-size:12px;"><input type="checkbox" id="g-todos" /> 未完了のやることも含める</label>
-              </div>
-              <div class="ext-row">
-                <button type="button" class="ext-btn" id="btn-classroom">🎓 Classroomへ投稿</button>
-                <button type="button" class="ext-btn" id="btn-classroom-draft">📝 下書きとして保存</button>
-              </div>
-              <div class="ext-note" id="ext-note" role="status" aria-live="polite" hidden></div>
+        <div class="panel">
+          <div class="panel-head"><h2>Todoリスト</h2></div>
+          <div class="panel-body">
+            <div class="row" style="margin-bottom:10px;">
+              <input type="text" id="todo-input" placeholder="やることを入力して追加…" style="flex:1;" />
+              <button class="primary" id="todo-add">追加</button>
             </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head"><h2>連携内容</h2></div>
-            <div class="panel-body">
-              <div class="row" style="margin-bottom:8px;">
-                <input type="text" id="coop-owner" list="owner-list" placeholder="担当（例：照明）" style="width:130px;" />
-                <datalist id="owner-list"></datalist>
-                <input type="text" id="coop-text" placeholder="連携事項（共有事項・注意点）" style="flex:1;" />
-                <button class="primary" id="coop-add">追加</button>
-              </div>
-              <div class="row" style="margin-bottom:8px;">
-                <label>仕分け：</label><select id="coop-filter"></select>
-              </div>
-              <div id="coop-list"></div>
-            </div>
-          </div>
-          <div class="panel" style="margin-top:10px;">
-            <div class="panel-head"><h2>Todoリスト</h2></div>
-            <div class="panel-body">
-              <div class="row" style="margin-bottom:10px;">
-                <input type="text" id="todo-input" placeholder="やることを入力して追加…" style="flex:1;" />
-                <button class="primary" id="todo-add">追加</button>
-              </div>
-              <div id="todo-list"></div>
-              <div class="empty-hint" id="todo-empty" style="display:none;">タスクはまだありません。</div>
-            </div>
+            <div id="todo-list"></div>
+            <div class="empty-hint" id="todo-empty" style="display:none;">タスクはまだありません。</div>
           </div>
         </div>
       </div>
@@ -120,108 +39,20 @@
 <script src="js/sync.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/util.js"></script>
-<script src="js/integrations.js"></script>
 <script>
   const { Store } = RB;
   const { debounce, escapeHtml } = RB.Util;
 
   RB.Nav.renderTopbar(document.getElementById("nav-mount"));
-
-  // ④ Googleカレンダー / Classroom 連携（実処理は js/integrations.js）
-  function initGoogleIntegrations() {
-    const I = RB.Integrations, $ = (id) => document.getElementById(id), note = $("ext-note");
-    const cfg = I.getCfg();
-    $("g-client").value = cfg.clientId || "";
-    $("g-cal").value = cfg.calendarId || "primary";
-    if (!cfg.clientId) $("g-setup").open = true;
-    function say(msg, ok) {
-      note.hidden = false;
-      note.textContent = msg;
-      note.style.color = ok === false ? "var(--accent-red)" : ok ? "var(--accent-green)" : "";
-      if (ok !== undefined) RB.Util.toast(msg);
-    }
-    const selDate = () => (window.__rbSelKey && window.__rbSelKey()) || null;
-    const needDate = () => { const k = selDate(); if (!k) say("先にカレンダーで日付を選択してください", false); return k; };
-    const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } };
-
-    $("g-save").onclick = () => { I.setCfg({ clientId: $("g-client").value.trim(), calendarId: $("g-cal").value.trim() || "primary" }); say("設定を保存しました", true); };
-    $("g-signout").onclick = () => { I.signOut(); say("サインアウトしました", true); };
-
-    const calOpts = () => ({ startTime: $("g-start").value || undefined, endTime: $("g-end").value || undefined, reminderMinutes: $("g-remind").value === "" ? undefined : +$("g-remind").value });
-    function report(r, label) {
-      if (r.ok) say(`${label}：${r.status === "updated" ? "更新しました" : "登録しました"}${r.link ? "（カレンダーで開く: " + r.link + "）" : ""}`, true);
-      else say(`${label}：失敗 — ${r.message}`, false);
-    }
-    $("btn-gcal").addEventListener("click", () => busy($("btn-gcal"), async () => {
-      const k = needDate(); if (!k) return;
-      const day = (Store.getState().schedule.calendar || {})[k];
-      if (!day || (!day.title && !day.body)) return say("選択日に予定がありません。タイトルか内容を入力してください", false);
-      say("登録中…");
-      report(await syncToGoogleCalendar(Object.assign({ date: k, title: day.title || "（無題）", text: day.body || "", key: "rb-day|" + k }, calOpts())), k);
-    }));
-    $("btn-gcal-month").addEventListener("click", () => busy($("btn-gcal-month"), async () => {
-      const cal = Store.getState().schedule.calendar || {};
-      const prefix = document.getElementById("cal-title").textContent.replace(/年(\d+)月/, (m, a) => "-" + String(a).padStart(2, "0"));
-      const keys = Object.keys(cal).filter((k) => k.startsWith(prefix) && (cal[k].title || cal[k].body)).sort();
-      if (!keys.length) return say("この月に登録できる予定がありません", false);
-      if (!confirm(`${keys.length} 件の予定をGoogleカレンダーへ登録（既存は更新）します。よろしいですか？`)) return;
-      let ok = 0, ng = 0, last = "";
-      for (const k of keys) {
-        say(`登録中… ${ok + ng + 1}/${keys.length}`);
-        const r = await syncToGoogleCalendar(Object.assign({ date: k, title: cal[k].title || "（無題）", text: cal[k].body || "", key: "rb-day|" + k }, calOpts()));
-        if (r.ok) ok++; else { ng++; last = r.message; if (/認証|クライアントID/.test(last)) break; }
-      }
-      say(`一括登録：成功 ${ok} 件${ng ? " / 失敗 " + ng + " 件（" + last + "）" : ""}`, ng ? false : true);
-    }));
-    $("btn-gcal-run").addEventListener("click", () => busy($("btn-gcal-run"), async () => {
-      const k = needDate(); if (!k) return;
-      const list = I.rundownToCalendar(Store.getState(), k, $("g-percue").checked);
-      if (!list.length) return say("進行表にイベントがありません", false);
-      let ok = 0, ng = 0, last = "";
-      for (const it of list) { say(`登録中… ${ok + ng + 1}/${list.length}`); const r = await syncToGoogleCalendar(Object.assign({}, it, { reminderMinutes: calOpts().reminderMinutes })); if (r.ok) ok++; else { ng++; last = r.message; if (/認証|クライアントID/.test(last)) break; } }
-      say(`進行表の登録：成功 ${ok} 件${ng ? " / 失敗 " + ng + " 件（" + last + "）" : ""}`, ng ? false : true);
-    }));
-
-    // ---- Classroom ----
-    function fillCourses(list) {
-      const cur = I.getCfg().courseId;
-      $("g-course").innerHTML = `<option value="">（クラスを選択）</option>` + list.map((c) => `<option value="${c.id}" ${c.id === cur ? "selected" : ""}>${RB.Util.escapeHtml(c.name)}</option>`).join("");
-    }
-    $("g-courses").onclick = () => busy($("g-courses"), async () => {
-      try { say("クラスを取得中…"); const l = await I.listClassroomCourses(); fillCourses(l); say(`${l.length} クラスを取得しました`, true); }
-      catch (e) { say("クラス取得に失敗: " + e.message, false); }
-    });
-    $("g-course").onchange = () => I.setCfg({ courseId: $("g-course").value });
-    $("g-format").onclick = () => {
-      const k = selDate();
-      $("g-post-text").value = I.formatAnnouncement(Store.getState(), k, { todos: $("g-todos").checked });
-      if (!k) say("日付未選択のため、日付なしで整形しました", undefined);
-    };
-    async function post(draft, btn) {
-      const text = $("g-post-text").value.trim() || I.formatAnnouncement(Store.getState(), selDate(), { todos: $("g-todos").checked });
-      if (!$("g-post-text").value.trim()) $("g-post-text").value = text;
-      if (!$("g-course").value) return say("投稿先のクラスを選択してください（「クラス一覧を取得」）", false);
-      if (!draft && !confirm("Classroomのストリームへ今すぐ投稿します。よろしいですか？")) return;
-      await busy(btn, async () => {
-        say("送信中…");
-        const r = await postToGoogleClassroom({ text, courseId: $("g-course").value, draft });
-        if (r.ok) say(draft ? "下書きを保存しました（Classroomで確認・公開できます）" : "Classroomへ投稿しました", true);
-        else say("投稿に失敗: " + r.message, false);
-      });
-    }
-    $("btn-classroom").onclick = () => post(false, $("btn-classroom"));
-    $("btn-classroom-draft").onclick = () => post(true, $("btn-classroom-draft"));
-  }
-  initGoogleIntegrations();
   if (RB.Nav.guardProductionMode(false)) {
     document.getElementById("page-content").style.display = "none";
   } else {
+    const notesEl = document.getElementById("notes");
     const listEl = document.getElementById("todo-list");
     const emptyEl = document.getElementById("todo-empty");
 
     function render(state) {
-      renderCal(state);
-      renderCoop(state);
+      if (document.activeElement !== notesEl) notesEl.value = state.schedule.notes || "";
 
       const todos = state.schedule.todos || [];
       emptyEl.style.display = todos.length ? "none" : "block";
@@ -237,94 +68,12 @@
         .join("");
     }
 
+    Store.subscribe(render);
 
-    // ---------------- カレンダー ----------------
-    const $ = (id) => document.getElementById(id);
-    const now = new Date();
-    let viewY = now.getFullYear(), viewM = now.getMonth(), selKey = null;
-    window.__rbSelKey = () => selKey;
-    const key = (y, m, d) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-
-    function renderCal(state) {
-      $("cal-title").textContent = `${viewY}年${viewM + 1}月`;
-      const cal = state.schedule.calendar || {};
-      const first = new Date(viewY, viewM, 1).getDay();
-      const days = new Date(viewY, viewM + 1, 0).getDate();
-      const todayKey = key(now.getFullYear(), now.getMonth(), now.getDate());
-      let h = ["日", "月", "火", "水", "木", "金", "土"].map((w) => `<div class="cal-dow">${w}</div>`).join("");
-      for (let i = 0; i < first; i++) h += `<div class="cal-cell empty"></div>`;
-      for (let d = 1; d <= days; d++) {
-        const k = key(viewY, viewM, d), it = cal[k];
-        h += `<div class="cal-cell ${k === todayKey ? "today" : ""} ${k === selKey ? "sel" : ""}" data-k="${k}"><span class="d">${d}</span>${it && (it.title || it.body) ? `<div class="t">${escapeHtml(it.title || "（無題）")}</div>` : ""}</div>`;
-      }
-      $("cal-grid").innerHTML = h;
-      $("day-body").style.display = selKey ? "block" : "none";
-      $("day-head").textContent = selKey ? selKey.replace(/-/g, "/") + " の予定" : "日付を選択してください";
-      if (selKey) {
-        const it = cal[selKey] || {};
-        if (document.activeElement !== $("day-title")) $("day-title").value = it.title || "";
-        if (document.activeElement !== $("day-text")) $("day-text").value = it.body || "";
-      }
-    }
-    $("cal-prev").onclick = () => { if (--viewM < 0) { viewM = 11; viewY--; } renderCal(Store.getState()); };
-    $("cal-next").onclick = () => { if (++viewM > 11) { viewM = 0; viewY++; } renderCal(Store.getState()); };
-    $("cal-grid").addEventListener("click", (ev) => {
-      const c = ev.target.closest("[data-k]");
-      if (!c) return;
-      selKey = c.dataset.k;
-      renderCal(Store.getState());
-      $("day-title").focus();
-    });
-    const saveDay = debounce(() => {
-      if (!selKey) return;
-      Store.update((s) => {
-        const t = $("day-title").value, b = $("day-text").value;
-        if (!t && !b) delete s.schedule.calendar[selKey];
-        else s.schedule.calendar[selKey] = { title: t, body: b };
-      });
+    const debouncedNotes = debounce((val) => {
+      Store.update((s) => (s.schedule.notes = val));
     }, 300);
-    $("day-title").addEventListener("input", saveDay);
-    $("day-text").addEventListener("input", saveDay);
-    $("day-clear").onclick = () => {
-      if (!selKey) return;
-      if (!confirm("この日の予定を削除しますか？")) return;
-      Store.update((s) => delete s.schedule.calendar[selKey]);
-      $("day-title").value = "";
-      $("day-text").value = "";
-    };
-
-    // ---------------- 連携内容（担当別に仕分け） ----------------
-    let filterOwner = "";
-    function renderCoop(state) {
-      const coop = state.schedule.coop || [];
-      const owners = [...new Set(coop.map((c) => c.owner || "未分類"))];
-      $("owner-list").innerHTML = owners.map((o) => `<option value="${escapeHtml(o)}">`).join("");
-      $("coop-filter").innerHTML = `<option value="">すべての担当</option>` + owners.map((o) => `<option ${o === filterOwner ? "selected" : ""}>${escapeHtml(o)}</option>`).join("");
-      const shown = owners.filter((o) => !filterOwner || o === filterOwner);
-      $("coop-list").innerHTML = shown.length
-        ? shown.map((o) => `<div class="coop-group"><h3>${escapeHtml(o)}</h3>${coop.filter((c) => (c.owner || "未分類") === o).map((c) => `<div class="coop-item"><span class="txt">${escapeHtml(c.text)}</span><button class="icon-btn warn" data-coop-del="${c.id}">✕</button></div>`).join("")}</div>`).join("")
-        : `<div class="empty-hint">連携事項はまだありません。</div>`;
-    }
-    $("coop-filter").onchange = () => { filterOwner = $("coop-filter").value; renderCoop(Store.getState()); };
-    function addCoop() {
-      const text = $("coop-text").value.trim();
-      if (!text) return;
-      const owner = $("coop-owner").value.trim() || "未分類";
-      Store.update((s) => s.schedule.coop.push({ id: Store.uid("c"), owner, text }));
-      $("coop-text").value = "";
-      $("coop-text").focus();
-    }
-    $("coop-add").onclick = addCoop;
-    $("coop-text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") addCoop(); });
-    $("coop-list").addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-coop-del]");
-      if (!b) return;
-      const item = Store.getState().schedule.coop.find((c) => c.id === b.dataset.coopDel);
-      if (!item) return;
-      const preview = (item.text || "").slice(0, 30);
-      if (!confirm(`連携事項「${preview}${(item.text || "").length > 30 ? "…" : ""}」を削除しますか？`)) return;
-      Store.update((s) => (s.schedule.coop = s.schedule.coop.filter((c) => c.id !== b.dataset.coopDel)));
-    });
+    notesEl.addEventListener("input", () => debouncedNotes(notesEl.value));
 
     function addTodo() {
       const input = document.getElementById("todo-input");
@@ -346,9 +95,6 @@
       if (!t) return;
       const id = t.dataset.id;
       if (t.dataset.act === "del") {
-        const todo = Store.getState().schedule.todos.find((x) => x.id === id);
-        if (!todo) return;
-        if (!confirm(`Todo「${(todo.text || "").slice(0, 30)}」を削除しますか？`)) return;
         Store.update((s) => {
           s.schedule.todos = s.schedule.todos.filter((x) => x.id !== id);
         });
@@ -363,7 +109,6 @@
         });
       }
     });
-    Store.subscribe(render);
   }
 </script>
 </body>
