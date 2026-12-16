@@ -329,7 +329,8 @@
   }
 
   /** シートXMLへ ウィンドウ枠固定・A4横・横1ページ・フッターを書き込む */
-  async function patchWorkbook(buf) {
+  async function patchWorkbook(buf, hdrRows) {
+    hdrRows = hdrRows || 1;
     const JSZip = lib("JSZip");
     const zip = await JSZip.loadAsync(buf);
     const names = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
@@ -345,8 +346,8 @@
         .replace(/<printOptions[^>]*\/>/, "");
       const sheetPr = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
       const views =
-        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
-        '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>';
+        `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${hdrRows}" topLeftCell="A${hdrRows + 1}" activePane="bottomLeft" state="frozen"/>` +
+        `<selection pane="bottomLeft" activeCell="A${hdrRows + 1}" sqref="A${hdrRows + 1}"/></sheetView></sheetViews>`;
       xml = xml.replace(/(<worksheet\b[^>]*>)/, "$1" + sheetPr);
       // sheetViews は dimension の直後（無ければ sheetPr の直後）
       if (/<dimension[^>]*\/>/.test(xml)) xml = xml.replace(/(<dimension[^>]*\/>)/, "$1" + views);
@@ -644,6 +645,378 @@
     document.querySelectorAll("[data-rb-export]").forEach((b) => (b.disabled = v));
   }
 
+  // =====================================================================
+  //  Excel 2フォーマット（詳細版 / 簡潔版）の出力・取込み
+  //   詳細版: 「'26 本番 栄光の日 式典」進行表（2段結合ヘッダー）準拠
+  //   簡潔版: 「S52期生大会 TT」タイムテーブル準拠
+  // =====================================================================
+  const FMT_KEY = "runtimeboard_xlsx_format";
+  const FMT_LABEL = { detail: "詳細版", simple: "簡潔版" };
+  const FILL = { head: "C9DAF8", grey: "EFEFEF", yellow: "FFF2CC", blue: "DDEBF7", headGrey: "CCCCCC" };
+
+  /** 出力形式の選択ダイアログ。キャンセルで null */
+  function chooseFormat(title) {
+    return new Promise((resolve) => {
+      const last = (function () { try { return localStorage.getItem(FMT_KEY) || "detail"; } catch (e) { return "detail"; } })();
+      const el = document.createElement("div");
+      el.className = "rb-fmt-modal";
+      el.innerHTML = `<div class="rb-fmt-card" role="dialog" aria-modal="true">
+        <strong>${title}：形式を選択</strong>
+        <label class="opt"><input type="radio" name="rb-fmt" value="detail" ${last === "detail" ? "checked" : ""}/> 詳細版
+          <small>2段結合ヘッダー（プログラム／メンバー／時間／緞帳／音響／照明／備考）。条件付きセル色つき。</small></label>
+        <label class="opt"><input type="radio" name="rb-fmt" value="simple" ${last === "simple" ? "checked" : ""}/> 簡潔版
+          <small>S52期生大会 TT 形式（当日入力・予定・差／団体名・代表者・内容・マイク・スタンド・照明演出・BGM・PJ）。</small></label>
+        <div class="rb-fmt-actions"><button type="button" data-a="cancel">キャンセル</button><button type="button" class="primary" data-a="ok">出力する</button></div></div>`;
+      document.body.appendChild(el);
+      const done = (v) => { el.remove(); resolve(v); };
+      el.addEventListener("click", (ev) => {
+        const a = ev.target.dataset && ev.target.dataset.a;
+        if (ev.target === el || a === "cancel") return done(null);
+        if (a === "ok") {
+          const v = el.querySelector('input[name="rb-fmt"]:checked').value;
+          try { localStorage.setItem(FMT_KEY, v); } catch (e) {}
+          done(v);
+        }
+      });
+    });
+  }
+
+  // ---- 共通ヘルパー ----
+  const secOfDay = (ms) => { const d = new Date(ms); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+  const cellS = (o) => ({
+    font: { name: XL_FONT, sz: XL_SZ, bold: !!o.bold, color: { rgb: o.color || "000000" } },
+    fill: o.fill ? { patternType: "solid", fgColor: { rgb: o.fill }, bgColor: { rgb: o.fill } } : undefined,
+    border: xlBorder(),
+    alignment: { wrapText: true, vertical: "center", horizontal: o.align || "left" },
+  });
+  const sCell = (v, o) => ({ v: v == null ? "" : v, t: "s", z: "@", s: cellS(o || {}) });
+  const nCell = (v, z, o) => ({ v, t: "n", z, s: cellS(o || {}) });
+
+  function wsFinish(XLSX, ws, rows, cols, widths, rowsInfo, merges) {
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows - 1, c: cols - 1 } });
+    ws["!cols"] = widths.map((w) => ({ wch: w }));
+    ws["!rows"] = rowsInfo;
+    if (merges.length) ws["!merges"] = merges;
+    ws["!margins"] = { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 };
+  }
+
+  function lightCells(e, isMc) {
+    // 戻り値: {inter,arena,stage,mic} それぞれ {v, fill}
+    const hasMemo = !!str(e.memoLighting).trim();
+    const inter = isMc
+      ? { v: "司会", fill: FILL.grey }
+      : e.lightIntermission || (hasMemo && /幕間/.test(e.memoLighting))
+      ? { v: "あり", fill: FILL.yellow }
+      : { v: "", fill: null };
+    const arena = e.lightArena ? { v: "あり", fill: FILL.yellow } : { v: "なし", fill: FILL.grey };
+    let stage;
+    if (hasMemo) stage = { v: e.lightWork ? "照明指示／作業灯" : "照明指示", fill: FILL.blue };
+    else if (e.lightWork) stage = { v: "作業灯", fill: FILL.yellow };
+    else stage = { v: "なし", fill: FILL.grey };
+    const micTxt = str(e.mic).trim();
+    const mic = isMc ? { v: micTxt ? "司会\n" + micTxt : "司会", fill: FILL.grey } : { v: micTxt, fill: null };
+    return { inter, arena, stage, mic };
+  }
+
+  // ---- 詳細版 ----
+  function buildDetailSheet(state) {
+    const XLSX = lib("XLSX");
+    const Timer = RB.Timer;
+    const sch = Timer.buildSchedule(state);
+    const R = (r, c) => XLSX.utils.encode_cell({ r, c });
+    const NC = 15;
+    const ws = {};
+    const merges = [];
+    const widths = [30, 16, 8, 8, 6, 8, 18, 9, 8, 18, 16, 9, 9, 13, 32];
+    const hs = cellS({ bold: true, fill: FILL.head, align: "center" });
+    const top = ["プログラム", "メンバー", "時間", "", "", "所要時間", "団体の流れ", "緞帳（下手）", "", "音響", "", "照明", "", "", "備考"];
+    const sub = ["", "", "予定", "本番", "遅延", "", "", "スクリーン", "緞帳", "音源", "マイク", "幕間", "アリーナ", "舞台", ""];
+    for (let c = 0; c < NC; c++) {
+      ws[R(0, c)] = { v: top[c], t: "s", s: hs };
+      ws[R(1, c)] = { v: sub[c], t: "s", s: hs };
+    }
+    [0, 1, 5, 6, 14].forEach((c) => merges.push({ s: { r: 0, c }, e: { r: 1, c } }));
+    merges.push({ s: { r: 0, c: 2 }, e: { r: 0, c: 4 } }, { s: { r: 0, c: 7 }, e: { r: 0, c: 8 } }, { s: { r: 0, c: 9 }, e: { r: 0, c: 10 } }, { s: { r: 0, c: 11 }, e: { r: 0, c: 13 } });
+    const rowsInfo = [{ hpt: 20 }, { hpt: 20 }];
+    const hasSec = state.events.some((e) => e.type !== "block" && sch.get(e.id) && secOfDay(sch.get(e.id).start) % 60);
+    const tfmt = hasSec ? "h:mm:ss" : "h:mm";
+    let r = 2;
+    state.events.forEach((e) => {
+      if (e.type === "block") {
+        for (let c = 0; c < NC; c++) ws[R(r, c)] = sCell(c === 0 ? str(e.title) : "", { bold: true, fill: "E7E6E6" });
+        merges.push({ s: { r, c: 0 }, e: { r, c: NC - 1 } });
+        rowsInfo.push({ hpt: 22 });
+        r++;
+        return;
+      }
+      const isMc = e.type === "mc";
+      const L = lightCells(e, isMc);
+      const extra = [];
+      if (str(e.note).trim()) extra.push(str(e.note).trim());
+      if (str(e.memoKamite).trim()) extra.push("【上手】" + str(e.memoKamite).trim());
+      if (str(e.memoLighting).trim()) extra.push("【照明】" + str(e.memoLighting).trim());
+      const bikou = (e.skip ? "【スキップ】" : "") + extra.join("\n");
+      const s = sch.get(e.id);
+      const title = isMc ? str(e.title) || "司会" : str(e.title);
+      const vals = [
+        sCell(title, {}),
+        sCell(str(e.presenter), {}),
+        nCell(secOfDay(s.start) / 86400, tfmt, { align: "center" }),
+        nCell(null, tfmt, { align: "center" }),
+        { t: "n", f: `IF(D${r + 1}="","",ROUND((D${r + 1}-C${r + 1})*1440,0))`, v: "", z: "0", s: cellS({ align: "center", fill: "D1E0F9" }) },
+        nCell((e.duration || 0) / 86400, "[m]:ss", { align: "center" }),
+        sCell(isMc ? "" : str(e.subtitle), {}),
+        sCell(e.screen ? "◯" : "", { align: "center" }),
+        sCell(e.curtain === "up" ? "上げ" : e.curtain === "down" ? "下げ" : "", { align: "center" }),
+        sCell(str(e.soundSource), {}),
+        sCell(L.mic.v, { fill: L.mic.fill, align: "center" }),
+        sCell(L.inter.v, { fill: L.inter.fill, align: "center" }),
+        sCell(L.arena.v, { fill: L.arena.fill, align: "center" }),
+        sCell(L.stage.v, { fill: L.stage.fill, align: "center" }),
+        sCell(bikou, {}),
+      ];
+      vals[3] = { t: "z", s: cellS({ align: "center" }) }; // 本番は空欄（当日入力）
+      vals.forEach((v, c) => (ws[R(r, c)] = v));
+      let lines = 1;
+      [[title, 30], [bikou, 32], [str(e.presenter), 16], [str(e.soundSource), 18], [vals[6].v, 18]].forEach(([t, w]) => (lines = Math.max(lines, countLines(t, w - 2))));
+      rowsInfo.push({ hpt: Math.min(409, Math.max(24, lines * XL_LINE_PT + XL_ROW_BUF)) });
+      r++;
+    });
+    wsFinish(XLSX, ws, r, NC, widths, rowsInfo, merges);
+    return ws;
+  }
+
+  // ---- 簡潔版 ----
+  function micCount(t) {
+    t = str(t);
+    const m = t.match(/(\d+)\s*本/);
+    if (m) return parseInt(m[1], 10);
+    return t.trim() ? 1 : 0;
+  }
+  function buildSimpleSheet(state) {
+    const XLSX = lib("XLSX");
+    const Timer = RB.Timer;
+    const sch = Timer.buildSchedule(state);
+    const R = (r, c) => XLSX.utils.encode_cell({ r, c });
+    const NC = 14;
+    const ws = {};
+    const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }, { s: { r: 0, c: 2 }, e: { r: 0, c: 3 } }];
+    const widths = [8, 6, 8, 7, 4, 28, 20, 18, 7, 8, 9, 7, 7, 3];
+    const gh = cellS({ bold: true, fill: FILL.headGrey, align: "center" });
+    const plain = cellS({ bold: true, align: "center" });
+    const h1 = ["当日入力", "", "予定", "", "", "団体名", "代表者", "内容", "マイク", "スタンド", "照明演出", "BGM", "PJ", ""];
+    h1.forEach((t, c) => (ws[R(0, c)] = { v: t, t: "s", s: c >= 5 ? gh : plain }));
+    const h2 = ["時刻", "差", "時刻", "所要", "", "式次第"];
+    for (let c = 0; c < NC; c++) ws[R(1, c)] = { v: h2[c] || "", t: "s", s: c === 5 ? gh : plain };
+    const rowsInfo = [{ hpt: 20 }, { hpt: 20 }];
+    let r = 2;
+    let lastTimeRow = -1;
+    let prevWasMc = false;
+    const putTimes = (e) => {
+      const s = sch.get(e.id);
+      const plan = secOfDay(s.start) / 86400;
+      const dur = (e.duration || 0) / 86400;
+      ws[R(r, 0)] = { t: "z", s: cellS({ align: "center" }) };
+      ws[R(r, 1)] = { t: "n", f: `IF(A${r + 1}="","",ROUND((A${r + 1}-C${r + 1})*1440,0))`, v: "", z: "0", s: cellS({ align: "center" }) };
+      if (lastTimeRow < 0) ws[R(r, 2)] = nCell(plan, "h:mm", { align: "center" });
+      else ws[R(r, 2)] = { t: "n", f: `C${lastTimeRow + 1}+D${lastTimeRow + 1}`, v: plan, z: "h:mm", s: cellS({ align: "center" }) };
+      ws[R(r, 3)] = nCell(dur, "[m]:ss", { align: "center" });
+      lastTimeRow = r;
+    };
+    state.events.forEach((e) => {
+      if (e.type === "block") return; // 見出しは簡潔版では省略
+      const isMc = e.type === "mc";
+      if (!isMc && prevWasMc) {
+        const hh = ["", "", "", "", "", "団体名", "代表者", "内容", "マイク", "スタンド", "照明演出", "BGM", "PJ", ""];
+        for (let c = 0; c < NC; c++) ws[R(r, c)] = { v: hh[c], t: "s", s: c >= 4 ? gh : cellS({}) };
+        rowsInfo.push({ hpt: 18 });
+        r++;
+      }
+      putTimes(e);
+      const idx = state.events.filter((x) => x.type === "event");
+      if (isMc) {
+        ws[R(r, 4)] = sCell("★", { align: "center" });
+        ws[R(r, 5)] = sCell(str(e.title) || "司会", {});
+        ws[R(r, 6)] = sCell(str(e.presenter) ? "司会：" + str(e.presenter) : "", {});
+        for (let c = 7; c < NC; c++) ws[R(r, c)] = sCell("", {});
+      } else {
+        const n = idx.indexOf(e) + 1;
+        const mic = str(e.mic);
+        ws[R(r, 4)] = nCell(n, "0", { align: "center" });
+        ws[R(r, 5)] = sCell(str(e.title), {});
+        ws[R(r, 6)] = sCell(str(e.presenter), {});
+        ws[R(r, 7)] = sCell(str(e.subtitle) || str(e.note), {});
+        ws[R(r, 8)] = nCell(micCount(mic), "0", { align: "center" });
+        ws[R(r, 9)] = sCell(/スタンド/.test(mic) ? "あり" : "なし", { align: "center" });
+        ws[R(r, 10)] = sCell(e.lightArena || str(e.memoLighting).trim() ? "あり" : "なし", { align: "center" });
+        ws[R(r, 11)] = sCell(str(e.soundSource).trim() ? "あり" : "なし", { align: "center" });
+        ws[R(r, 12)] = sCell(e.screen ? "あり" : "なし", { align: "center" });
+        ws[R(r, 13)] = sCell("", {});
+      }
+      rowsInfo.push({ hpt: Math.max(20, countLines(str(e.title), 26) * XL_LINE_PT + 6) });
+      prevWasMc = isMc;
+      r++;
+    });
+    wsFinish(XLSX, ws, r, NC, widths, rowsInfo, merges);
+    return ws;
+  }
+
+  async function buildFormatXlsx(fmt) {
+    const XLSX = lib("XLSX");
+    const state = RB.Store.getState();
+    const wb = XLSX.utils.book_new();
+    const name = ((state.project && state.project.title) || "進行表").replace(/[\\/?*\[\]:]/g, " ").slice(0, 28) || "進行表";
+    const ws = fmt === "simple" ? buildSimpleSheet(state) : buildDetailSheet(state);
+    XLSX.utils.book_append_sheet(wb, ws, fmt === "simple" ? "TT" : name);
+    const hdr = fmt === "simple" ? 2 : 2;
+    wb.Workbook = { Names: [{ Name: "_xlnm.Print_Titles", Sheet: 0, Ref: `'${fmt === "simple" ? "TT" : name.replace(/'/g, "''")}'!$1:$${hdr}` }] };
+    wb.Props = { Title: "進行表(" + FMT_LABEL[fmt] + ")", Author: "Runtime Board", CreatedDate: new Date() };
+    const out = XLSX.write(wb, { bookType: "xlsx", type: "array", cellStyles: true });
+    return patchWorkbook(out, hdr);
+  }
+
+  // ---- 取込み（詳細版 / 簡潔版 / 自動判定） ----
+  function toSec(v, asDuration) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return v < 1 ? Math.round(v * 86400) : Math.round(v * 60);
+    const t = str(v).trim();
+    let m = t.match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+    if (m) return +m[1] * 3600 + +m[2] * 60 + +m[3];
+    m = t.match(/^(\d{1,3}):(\d{2})$/);
+    if (m) return asDuration ? +m[1] * 60 + +m[2] : +m[1] * 3600 + +m[2] * 60;
+    if (/^\d+$/.test(t)) return asDuration ? +t * 60 : null;
+    return null;
+  }
+  const hhmm = (sec) => String(Math.floor(sec / 3600)).padStart(2, "0") + ":" + String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+  const T = (v) => str(v).replace(/\u3000/g, " ").trim();
+  const isOn = (t) => !!T(t) && !/^(なし|無|×|✕|-|ー|0|no|false)$/i.test(T(t));
+
+  function detectFormat(grid) {
+    const flat = grid.slice(0, 12).map((r) => r.map(T));
+    if (flat.some((r) => r.includes("プログラム") && r.includes("メンバー"))) return "detail";
+    if (flat.some((r) => r.includes("式次第") || (r.includes("団体名") && r.includes("代表者")))) return "simple";
+    return null;
+  }
+
+  function parseDetailGrid(name, grid) {
+    const hi = grid.findIndex((r) => r.map(T).includes("プログラム") && r.map(T).includes("メンバー"));
+    if (hi < 0) return null;
+    const A = grid[hi].map(T);
+    const B = (grid[hi + 1] || []).map(T);
+    const n = Math.max(A.length, B.length);
+    const col = {};
+    let cur = "";
+    for (let c = 0; c < n; c++) {
+      if (A[c]) cur = A[c];
+      const a = A[c] || (B[c] ? cur : "");
+      const b = B[c];
+      let k = null;
+      if (b === "予定") k = "plan";
+      else if (b === "本番") k = "actual";
+      else if (b === "遅延") k = "delay";
+      else if (b === "スクリーン") k = "screen";
+      else if (b === "緞帳") k = "curtain";
+      else if (b === "音源") k = "src";
+      else if (b === "マイク") k = "mic";
+      else if (b === "幕間") k = "inter";
+      else if (b === "アリーナ") k = "arena";
+      else if (b === "舞台") k = "stage";
+      else if (!b && a === "プログラム") k = "title";
+      else if (!b && a === "メンバー") k = "member";
+      else if (!b && (a === "時間" || a === "所要時間")) k = "dur";
+      else if (!b && a === "団体の流れ") k = "flow";
+      else if (!b && a === "備考") k = "note";
+      if (k && col[k] == null) col[k] = c;
+    }
+    const get = (r, k) => (col[k] == null ? "" : r[col[k]]);
+    const events = [];
+    let startTime = null;
+    grid.slice(hi + 2).forEach((r) => {
+      const title = T(get(r, "title"));
+      const anyOther = Object.keys(col).some((k) => k !== "title" && T(get(r, k)) !== "");
+      if (!title && !anyOther) return;
+      if (!title) return;
+      if (!anyOther) { events.push({ type: "block", title }); return; }
+      const plan = toSec(get(r, "plan"), false);
+      if (plan != null && !startTime) startTime = hhmm(plan);
+      const isMc = /^司会/.test(title);
+      const e = {
+        type: isMc ? "mc" : "event",
+        title: title.replace(/\n/g, " "),
+        presenter: T(get(r, "member")),
+        subtitle: T(get(r, "flow")),
+        duration: toSec(get(r, "dur"), true) || 0,
+        colour: isMc ? "#6b7684" : "#58a6ff",
+        screen: isOn(get(r, "screen")),
+        curtain: /上|あげ/.test(T(get(r, "curtain"))) ? "up" : /下|おろ/.test(T(get(r, "curtain"))) ? "down" : "none",
+        soundSource: T(get(r, "src")),
+        lightIntermission: isOn(get(r, "inter")) && !/^司会/.test(T(get(r, "inter"))),
+        lightArena: isOn(get(r, "arena")),
+        lightWork: /作業灯/.test(T(get(r, "stage"))),
+        note: "", memoKamite: "", memoLighting: "", mic: "",
+      };
+      const micT = T(get(r, "mic"));
+      e.mic = /^司会/.test(micT) ? micT.replace(/^司会\s*/, "") : micT;
+      const bk = str(get(r, "note"));
+      const parts = bk.split(/【(上手|照明)】/);
+      e.note = T(parts[0]).replace(/^【スキップ】/, "");
+      if (/^【スキップ】/.test(T(parts[0]))) e.skip = true;
+      for (let i = 1; i < parts.length; i += 2) (parts[i] === "上手" ? (e.memoKamite = T(parts[i + 1])) : (e.memoLighting = T(parts[i + 1])));
+      if (!e.memoLighting && /照明指示/.test(T(get(r, "stage")))) e.memoLighting = "照明指示";
+      if (isMc && !e.title) e.title = "司会";
+      events.push(e);
+    });
+    return { name, events, project: { title: name, startTime: startTime || undefined } };
+  }
+
+  function parseSimpleGrid(name, grid) {
+    const hi = grid.findIndex((r) => r.map(T).includes("式次第") || r.map(T).includes("団体名"));
+    if (hi < 0) return null;
+    // 見出しの「団体名」列を基準に相対位置で読む
+    const nameRow = grid.findIndex((r) => r.map(T).includes("団体名"));
+    const f = grid[nameRow].map(T).indexOf("団体名");
+    const sub = (grid[nameRow + 1] || grid[nameRow]).map(T);
+    let durCol = grid.slice(0, 3).map((r) => r.map(T).indexOf("所要")).find((i) => i >= 0);
+    if (durCol == null || durCol < 0) durCol = f - 2;
+    const planCol = durCol - 1;
+    const events = [];
+    let startTime = null;
+    grid.slice(Math.max(hi, nameRow) + 1).forEach((r) => {
+      const title = T(r[f]);
+      if (!title && !T(r[f - 1])) return;
+      if (title === "団体名" || title === "式次第") return;
+      const plan = toSec(r[planCol], false);
+      if (plan != null && !startTime) startTime = hhmm(plan);
+      const dur = toSec(r[durCol], true) || 0;
+      const mark = T(r[f - 1]);
+      const rep = T(r[f + 1]);
+      if (mark === "★" || /^司会/.test(rep) || /^in\s*out$/i.test(title)) {
+        events.push({ type: "mc", title: title || "司会", presenter: rep.replace(/^司会[:：]?\s*/, ""), duration: dur, colour: "#6b7684" });
+        return;
+      }
+      const mic = parseInt(T(r[f + 3]), 10) || 0;
+      const stand = isOn(r[f + 4]);
+      const e = {
+        type: "event", title, presenter: rep, subtitle: T(r[f + 2]), duration: dur, colour: "#58a6ff",
+        mic: mic || stand ? `${stand ? "スタンド" : ""}マイク${mic ? mic + "本" : ""}` : "",
+        memoLighting: isOn(r[f + 5]) ? "照明演出" + T(r[f + 5]) : "",
+        lightArena: isOn(r[f + 5]),
+        soundSource: isOn(r[f + 6]) ? "BGM" : "",
+        screen: isOn(r[f + 7]),
+      };
+      events.push(e);
+    });
+    return { name, events, project: { title: name, startTime: startTime || undefined } };
+  }
+
+  /** xlsx のシートを指定形式で解釈。形式が無い／不一致なら null */
+  function parseFormatSheet(name, grid, fmt) {
+    const f = fmt === "auto" ? detectFormat(grid) : fmt;
+    if (f === "detail") return parseDetailGrid(name, grid);
+    if (f === "simple") return parseSimpleGrid(name, grid);
+    return null;
+  }
+
   const Export = {
     buildDataset,
     collectDatasets,
@@ -652,12 +1025,14 @@
     parseTable,
     rowsToEvents,
     CORE_COLS,
-    toXlsx() {
-      return run("Excel", async (ds) => {
-        const buf = await buildXlsx(ds);
+    async toXlsx() {
+      const fmt = await chooseFormat("Excel出力");
+      if (!fmt) return;
+      return run("Excel（" + FMT_LABEL[fmt] + "）", async () => {
+        const buf = await buildFormatXlsx(fmt);
         download(
           new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-          "進行表まとめ.xlsx"
+          "進行表_" + FMT_LABEL[fmt] + ".xlsx"
         );
       });
     },
@@ -667,13 +1042,15 @@
         download(doc.output("blob"), "進行表.pdf");
       });
     },
-    toZip() {
+    async toZip() {
+      const fmt = await chooseFormat("一括ZIP（Excelの形式）");
+      if (!fmt) return;
       return run("一括ZIP", async (ds) => {
         const JSZip = lib("JSZip");
-        const xlsx = await buildXlsx(ds);
+        const xlsx = await buildFormatXlsx(fmt);
         const pdf = (await buildPdf(ds)).output("arraybuffer");
         const zip = new JSZip();
-        zip.file("進行表まとめ.xlsx", xlsx);
+        zip.file("進行表_" + FMT_LABEL[fmt] + ".xlsx", xlsx);
         zip.file("進行表.pdf", pdf);
         const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
         download(blob, "rundown_export.zip");
@@ -760,6 +1137,9 @@
         wb.SheetNames.forEach((n) => {
           const ws = wb.Sheets[n];
           expandMerges(ws);
+          const fmtGrid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+          const fs = input.fmt && input.fmt !== "generic" ? parseFormatSheet(n, fmtGrid, input.fmt) : null;
+          if (fs) { sheets.push(fs); return; }
           const grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" });
           const s = gridToSheet(n, grid);
           if (s) sheets.push(s);
@@ -884,6 +1264,12 @@
           <input type="file" data-x="file" accept=".xlsx,.xlsm,.xls,.csv,.tsv,.json,.txt" />
           <button type="button" data-x="copy-head">見出し行をコピー</button>
         </div>
+        <div class="rb-exp-row rb-exp-fmt">
+          <span>Excelの形式：</span>
+          <label><input type="radio" name="rb-exp-fmt" value="auto" checked /> 自動判定</label>
+          <label><input type="radio" name="rb-exp-fmt" value="detail" /> 詳細版</label>
+          <label><input type="radio" name="rb-exp-fmt" value="simple" /> 簡潔版</label>
+        </div>
         <div class="rb-exp-row rb-exp-modes">
           <label><input type="radio" name="rb-exp-mode" value="append" checked /> 現在の進行表の末尾に追加</label>
           <label><input type="radio" name="rb-exp-mode" value="replace" /> 現在の進行表を置き換え</label>
@@ -957,7 +1343,8 @@
     const mode = el.querySelector('input[name="rb-exp-mode"]:checked').value;
     let sheets;
     try {
-      sheets = await parseTable(file ? { file } : { text });
+      const fmt = el.querySelector('input[name="rb-exp-fmt"]:checked').value;
+      sheets = await parseTable(file ? { file, fmt } : { text });
     } catch (e) {
       toast("読み込みに失敗しました: " + (e && e.message ? e.message : e));
       return;
@@ -1019,6 +1406,7 @@
   }
 
   Export.openImport = openImport;
+  Export.formats = { buildFormatXlsx, parseFormatSheet, detectFormat };
   RB.Export = Export;
   if (global.document) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
