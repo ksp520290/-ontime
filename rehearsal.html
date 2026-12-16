@@ -54,12 +54,12 @@
           </div>
         </div>
         <div>
-          <!-- ビュー切り替え（③ 360度ビューは未実装・導線のみ） -->
+          <!-- ビュー切り替え（ステージ画像 / 360度ステージビュー） -->
           <div class="rh-views" role="tablist" aria-label="ステージ表示の切り替え">
             <button type="button" class="rh-tab active" id="view-2d" role="tab" aria-selected="true">ステージ画像</button>
-            <button type="button" class="rh-tab pending" id="view-360" role="tab" aria-selected="false">360度ステージビュー<span class="rh-soon">準備中</span></button>
+            <button type="button" class="rh-tab" id="view-360" role="tab" aria-selected="false">360度ステージビュー</button>
           </div>
-          <div class="rh-notice" id="view360-notice" role="status" hidden>※この機能は現在未実装です（将来的にピアノ・白台・スクリーン・マイク等の360度配置確認ビュー、または外部360度シミュレーターとの連携機能を追加予定）</div>
+          <div id="stage360" hidden></div>
           <div id="stage"></div>
           <div style="color:var(--text-2);font-size:12px;margin-top:6px;">
             画像はドラッグで移動、選択して右下の■で拡大縮小できます。Deleteキーで削除。「舞台を保存」で選択中のタイトルに背景・配置を記憶します。
@@ -76,6 +76,8 @@
 <script src="js/nav.js"></script>
 <script src="js/util.js"></script>
 <script src="js/stage-images.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/stage360.js"></script>
 <script>
   const { Store, Timer } = RB;
   const { escapeHtml, toast } = RB.Util;
@@ -106,18 +108,14 @@
     const SI = RB.StageImages;
 
     // ===================================================================
-    // ③ 【未実装】360度ステージビューアー（拡張準備のみ）
-    //    現在はボタン（タブ）と案内メッセージだけ。ここから先は将来実装する。
+    // ③ 360度ステージビューア（js/stage360.js）。既定備品: ピアノ/白台/スクリーン/マイク
     // ===================================================================
-    /** 将来、360度ビューに配置する備品の既定リスト（※未実装：現状どこからも使われない） */
-    const DEFAULT_STAGE_PROPS = ["piano", "white_platform", "screen", "mic"]; // ピアノ / 白台 / スクリーン / マイク
-    /** 将来用の設定の枠 */
-    const STAGE_VIEWER_360 = { enabled: false, mode: "internal" /* "internal" | "external" */, externalUrl: "" };
-    /**
-     * 【未実装】360度ステージビューアーを初期化する。
-     * @param {string[]} stageObjects 配置する備品IDの配列（例: DEFAULT_STAGE_PROPS）
-     */
-    function init360StageViewer(stageObjects) { /* TODO: 未実装 — 360度配置確認ビュー、または外部360度シミュレーター連携 */ }
+    const DEFAULT_STAGE_PROPS = RB.Stage360 ? RB.Stage360.DEFAULT_STAGE_PROPS : [];
+    let viewer360 = null;
+    function init360StageViewer() {
+      if (!viewer360) viewer360 = RB.Stage360.mount($("stage360"), { eventId: selId, toast });
+      return viewer360;
+    }
 
     let selId = null;
     let stageState = { ...DEFAULT_STAGE_STATE }; // 現在の舞台状態
@@ -196,14 +194,18 @@
       $("tg-" + k).addEventListener("change", (ev) => setStageState({ ...stageState, [k]: ev.target.checked }, true));
     });
 
-    // ③ 360度ビュー（未実装）: 案内メッセージのみ表示する
-    let notice360Timer = null;
-    $("view-360").addEventListener("click", () => {
-      $("view360-notice").hidden = false;
-      clearTimeout(notice360Timer);
-      notice360Timer = setTimeout(() => { $("view360-notice").hidden = true; }, 8000);
-    });
-    $("view-2d").addEventListener("click", () => { $("view360-notice").hidden = true; });
+    // ③ 360度ビュー ⇔ ステージ画像 の切り替え
+    function showView(v360) {
+      $("view-360").classList.toggle("active", v360);
+      $("view-2d").classList.toggle("active", !v360);
+      $("view-360").setAttribute("aria-selected", String(v360));
+      $("view-2d").setAttribute("aria-selected", String(!v360));
+      $("stage").hidden = v360;
+      if (v360) { const v = init360StageViewer(); if (v) { v.setEvent(selId); v.show(); } }
+      else if (viewer360) viewer360.hide();
+    }
+    $("view-360").addEventListener("click", () => showView(true));
+    $("view-2d").addEventListener("click", () => showView(false));
 
     function renderList(state) {
       const hist = loadHist();
@@ -222,6 +224,7 @@
 
     function select(id) {
       selId = id;
+      if (viewer360) viewer360.setEvent(selId);
       const h = loadHist()[id];
       work = h ? JSON.parse(JSON.stringify({ bg: h.bg, items: h.items })) : { bg: "", items: [] };
       selItem = null;
