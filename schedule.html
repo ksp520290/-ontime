@@ -35,9 +35,35 @@
           </div>
         </div>
         <div>
+          <div class="panel">
+            <div class="panel-head"><h2>連携内容</h2></div>
+            <div class="panel-body">
+              <div class="row" style="margin-bottom:8px;">
+                <input type="text" id="coop-owner" list="owner-list" placeholder="担当（例：照明）" style="width:130px;" />
+                <datalist id="owner-list"></datalist>
+                <input type="text" id="coop-text" placeholder="連携事項（共有事項・注意点）" style="flex:1;" />
+                <button class="primary" id="coop-add">追加</button>
+              </div>
+              <div class="row" style="margin-bottom:8px;">
+                <label>仕分け：</label><select id="coop-filter"></select>
+              </div>
+              <div id="coop-list"></div>
+            </div>
+          </div>
+          <div class="panel" style="margin-top:10px;">
+            <div class="panel-head"><h2>Todoリスト</h2></div>
+            <div class="panel-body">
+              <div class="row" style="margin-bottom:10px;">
+                <input type="text" id="todo-input" placeholder="やることを入力して追加…" style="flex:1;" />
+                <button class="primary" id="todo-add">追加</button>
+              </div>
+              <div id="todo-list"></div>
+              <div class="empty-hint" id="todo-empty" style="display:none;">タスクはまだありません。</div>
+            </div>
+          </div>
           <!-- ④ 外部ツール連携（Googleカレンダー / Google Classroom） -->
-          <div class="panel" id="ext-integrations" style="margin-bottom:10px;">
-            <div class="panel-head"><h2>外部ツール連携（Google）</h2></div>
+          <details class="panel" id="ext-integrations" style="margin-top:10px;">
+            <summary class="panel-head" style="cursor:pointer;"><h2>外部ツール連携（Google）</h2></summary>
             <div class="panel-body">
               <details id="g-setup">
                 <summary style="cursor:pointer;font-weight:600;">① 接続設定（初回のみ）</summary>
@@ -81,34 +107,7 @@
               </div>
               <div class="ext-note" id="ext-note" role="status" aria-live="polite" hidden></div>
             </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head"><h2>連携内容</h2></div>
-            <div class="panel-body">
-              <div class="row" style="margin-bottom:8px;">
-                <input type="text" id="coop-owner" list="owner-list" placeholder="担当（例：照明）" style="width:130px;" />
-                <datalist id="owner-list"></datalist>
-                <input type="text" id="coop-text" placeholder="連携事項（共有事項・注意点）" style="flex:1;" />
-                <button class="primary" id="coop-add">追加</button>
-              </div>
-              <div class="row" style="margin-bottom:8px;">
-                <label>仕分け：</label><select id="coop-filter"></select>
-              </div>
-              <div id="coop-list"></div>
-            </div>
-          </div>
-          <div class="panel" style="margin-top:10px;">
-            <div class="panel-head"><h2>Todoリスト</h2></div>
-            <div class="panel-body">
-              <div class="row" style="margin-bottom:10px;">
-                <input type="text" id="todo-input" placeholder="やることを入力して追加…" style="flex:1;" />
-                <button class="primary" id="todo-add">追加</button>
-              </div>
-              <div id="todo-list"></div>
-              <div class="empty-hint" id="todo-empty" style="display:none;">タスクはまだありません。</div>
-            </div>
-          </div>
+          </details>
         </div>
       </div>
     </div>

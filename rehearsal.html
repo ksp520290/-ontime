@@ -17,12 +17,15 @@
         <b id="sel-title" style="margin-right:auto;">タイトルを選択してください</b>
         <input type="file" id="file-bg" accept="image/*" hidden />
         <input type="file" id="file-item" accept="image/*" multiple hidden />
-        <button id="btn-bg">🖼 背景追加</button>
-        <button id="btn-item">➕ 配置画像</button>
-        <button class="primary" id="btn-save">💾 舞台を保存</button>
-        <button class="ghost" id="btn-del-item">選択画像を削除</button>
-        <button class="ghost" id="btn-clear-bg">背景を消す</button>
-        <button class="ghost" id="btn-clear-hist">この履歴を削除</button>
+        <span class="rh-modes" role="group" aria-label="操作の選択">
+          <button type="button" id="btn-bg" aria-pressed="false">🖼 背景追加</button>
+          <button type="button" id="btn-item" aria-pressed="false">➕ 配置画像</button>
+          <button type="button" id="btn-del-item" aria-pressed="false">選択画像を削除</button>
+          <button type="button" id="btn-clear-bg" aria-pressed="false">背景を消す</button>
+        </span>
+        <button class="primary" id="btn-run">実行</button>
+        <button id="btn-save">記録</button>
+        <button id="btn-clear-hist" style="background:#c62828;color:#fff;">削除</button>
       </div>
 
       <div class="rehearsal-layout">
@@ -32,26 +35,6 @@
             <div id="rh-list"></div>
           </div>
 
-          <!-- ② 舞台状態（緞帳・司会・全照）: 2×2×2 = 8パターンの画像を切り替える -->
-          <div class="panel" id="stage-ctrl">
-            <div class="panel-head"><h2>舞台状態</h2><span class="rh-code" id="stage-code" title="現在のパターン（緞帳・司会・全照の順 / 1=有 0=無）">111</span></div>
-            <div class="panel-body">
-              <div class="stage-toggle">
-                <div class="lbl"><b>緞帳</b><small id="lbl-curtain">有（閉）</small></div>
-                <label class="switch"><input type="checkbox" id="tg-curtain" aria-label="緞帳" /><span class="slider"></span></label>
-              </div>
-              <div class="stage-toggle">
-                <div class="lbl"><b>司会（演台・司会者）</b><small id="lbl-host">有</small></div>
-                <label class="switch"><input type="checkbox" id="tg-host" aria-label="司会" /><span class="slider"></span></label>
-              </div>
-              <div class="stage-toggle">
-                <div class="lbl"><b>全照（全体照明）</b><small id="lbl-light">有（明転）</small></div>
-                <label class="switch"><input type="checkbox" id="tg-light" aria-label="全照" /><span class="slider"></span></label>
-              </div>
-              <div class="stage-hint" id="stage-hint"></div>
-              <div class="stage-hint dim">オンで 有（緞帳＝閉 / 司会＝あり / 全照＝明転）。シーンごとに状態を自動保存し、シーン選択時に自動で切り替わります。<br />自前の画像は <code>img/stage/111.png</code>（または .jpg）のように、緞帳・司会・全照の順で 1/0 を並べた名前で置くと差し替わります。</div>
-            </div>
-          </div>
         </div>
         <div>
           <!-- ビュー切り替え（ステージ画像 / 360度ステージビュー） -->
@@ -62,7 +45,7 @@
           <div id="stage360" hidden></div>
           <div id="stage"></div>
           <div style="color:var(--text-2);font-size:12px;margin-top:6px;">
-            画像はドラッグで移動、選択して右下の■で拡大縮小できます。Deleteキーで削除。「舞台を保存」で選択中のタイトルに背景・配置を記憶します。
+            画像はドラッグで移動、選択して右下の■で拡大縮小できます。Deleteキーで削除。「記録」で選択中のタイトルに背景・配置を記憶します。
           </div>
         </div>
       </div>
@@ -96,7 +79,7 @@
     };
 
     // ===================================================================
-    // ② 舞台状態（緞帳・司会・全照）— 2×2×2 = 8 パターン
+    // ② 舞台状態（緞帳・司会・アリーナ）— 2×2×2 = 8 パターン
     //    シーン（進行表の行）ごとに状態を保存し、選択時に自動で切り替える。
     //    保存形式: { [eventId]: { curtain: 0|1, host: 0|1, light: 0|1 } }
     //    （画像データを含む HKEY とは別キー。トグル操作のたびに自動保存される）
@@ -161,22 +144,17 @@
       stage.style.backgroundImage = work.bg ? `url(${work.bg})` : "none";
       stage.innerHTML = stageBaseHtml() + work.items
         .map((it) => `<div class="stage-img ${it.id === selItem ? "sel" : ""}" data-id="${it.id}" style="left:${it.x}%;top:${it.y}%;width:${it.w}%;aspect-ratio:${1 / it.ar};"><img src="${it.src}" alt="" /><span class="rz"></span></div>`)
-        .join("");
+        .join("") + stageChips();
       swapStageFile();
     }
 
-    // トグル・コード表示・注意書きを現在の状態に合わせる
-    function renderStageCtrl() {
+    // 舞台右下の3ボタンで状態を切り替える
+    function stageChips() {
       const L = SI.labelsOf(stageState);
-      $("tg-curtain").checked = !!stageState.curtain;
-      $("tg-host").checked = !!stageState.host;
-      $("tg-light").checked = !!stageState.light;
-      $("lbl-curtain").textContent = L.curtain;
-      $("lbl-host").textContent = L.host;
-      $("lbl-light").textContent = L.light;
-      $("stage-code").textContent = SI.codeOf(stageState);
-      $("stage-hint").textContent = work.bg ? "※背景画像を使用中のため、舞台画像ではなく状態の記録のみ行います（「背景を消す」で8パターン画像に戻ります）" : "";
+      return `<div class="stage-chips">` + [["curtain", "緞帳"], ["host", "司会"], ["light", "アリーナ"]]
+        .map(([k, n]) => `<button type="button" data-st="${k}" aria-pressed="${!!stageState[k]}" title="${n}を切り替え">${stageState[k] ? "●" : "○"} ${n}：${L[k]}</button>`).join("") + `</div>`;
     }
+    function renderStageCtrl() {} // 状態表示は renderStage が担当
 
     function setStageState(next, persist) {
       stageState = { curtain: next.curtain ? 1 : 0, host: next.host ? 1 : 0, light: next.light ? 1 : 0 };
@@ -186,12 +164,12 @@
         saveStageMap(m);
         renderList(Store.getState());
       }
-      renderStageCtrl();
       renderStage();
     }
 
-    ["curtain", "host", "light"].forEach((k) => {
-      $("tg-" + k).addEventListener("change", (ev) => setStageState({ ...stageState, [k]: ev.target.checked }, true));
+    $("stage").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-st]");
+      if (b) setStageState({ ...stageState, [b.dataset.st]: !stageState[b.dataset.st] }, true);
     });
 
     // ③ 360度ビュー ⇔ ステージ画像 の切り替え
@@ -214,7 +192,7 @@
         ? state.events
             .map((e) => {
               if (e.type === "block") return `<div style="padding:6px 10px;background:var(--bg-2);font-weight:600;font-size:12px;">${escapeHtml(e.title)}</div>`;
-              return `<div class="rh-item ${e.id === selId ? "sel" : ""}" data-id="${e.id}"><b>${escapeHtml(e.title) || "（無題）"}</b><small>${escapeHtml(e.subtitle)}</small>${hist[e.id] ? '<span class="saved">● 保存済み</span>' : ""}${smap[e.id] ? `<span class="rh-code mini" title="舞台状態（緞帳・司会・全照）">${SI.codeOf(smap[e.id])}</span>` : ""}</div>`;
+              return `<div class="rh-item ${e.id === selId ? "sel" : ""}" data-id="${e.id}"><b>${escapeHtml(e.title) || "（無題）"}</b><small>${escapeHtml(e.subtitle)}</small>${hist[e.id] ? '<span class="saved">● 保存済み</span>' : ""}${smap[e.id] ? `<span class="rh-code mini" title="舞台状態（緞帳・司会・アリーナ）">${SI.codeOf(smap[e.id])}</span>` : ""}</div>`;
             })
             .join("")
         : `<div class="empty-hint">進行表エディタでイベントを作成してください。</div>`;
@@ -240,8 +218,9 @@
     });
 
     const need = () => (selId ? true : (toast("先に左の進行表からタイトルを選択してください"), false));
-    $("btn-bg").onclick = () => need() && $("file-bg").click();
-    $("btn-item").onclick = () => need() && $("file-item").click();
+    const actions = {};
+    actions["btn-bg"] = () => need() && $("file-bg").click();
+    actions["btn-item"] = () => need() && $("file-item").click();
     $("file-bg").onchange = async (ev) => {
       const f = ev.target.files[0];
       if (f) { work.bg = (await readImage(f, 1600, true)).src; renderStage(); renderStageCtrl(); }
@@ -262,20 +241,32 @@
       const ev = Store.getState().events.find((e) => e.id === selId);
       const h = loadHist();
       h[selId] = { title: ev ? ev.title : "", subtitle: ev ? ev.subtitle : "", bg: work.bg, items: work.items, savedAt: Date.now() };
-      if (saveHist(h)) { toast("舞台を保存しました"); renderList(Store.getState()); }
+      if (saveHist(h)) { toast("記録しました"); renderList(Store.getState()); }
     };
     function delItem() {
-      if (!selItem) return;
+      if (!selItem) return toast("削除する画像を舞台上で選択してください");
       if (!confirm("選択中の画像を削除しますか？")) return;
       work.items = work.items.filter((i) => i.id !== selItem);
       selItem = null;
       renderStage();
     }
-    $("btn-del-item").onclick = delItem;
+    actions["btn-del-item"] = delItem;
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Delete" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) delItem();
     });
-    $("btn-clear-bg").onclick = () => { work.bg = ""; renderStage(); renderStageCtrl(); };
+    actions["btn-clear-bg"] = () => {
+      if (!work.bg) return toast("消せる背景画像がありません");
+      if (!confirm("背景画像を削除しますか？")) return;
+      work.bg = ""; renderStage();
+    };
+    let mode = null;
+    Object.keys(actions).forEach((id) => {
+      $(id).onclick = () => {
+        mode = id;
+        Object.keys(actions).forEach((k) => $(k).setAttribute("aria-pressed", String(k === id)));
+      };
+    });
+    $("btn-run").onclick = () => (mode ? actions[mode]() : toast("先に操作を選択してください"));
     $("btn-clear-hist").onclick = () => {
       if (!need() || !confirm("このタイトルの保存済み履歴（舞台状態を含む）を削除しますか？")) return;
       const h = loadHist();

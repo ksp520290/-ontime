@@ -15,16 +15,6 @@
   <div id="nav-mount"></div>
   <main>
     <div class="container">
-      <div class="toolbar">
-        <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
-        <span class="export-group" role="group" aria-label="エクスポート">
-          <button id="btn-export-xlsx" title="Excel（.xlsx）で出力">📊 Excel出力</button>
-          <button id="btn-export-pdf" title="印刷用PDF（A4横）で出力">📄 印刷用PDF</button>
-          <button id="btn-export-zip" title="xlsx と pdf を rundown_export.zip にまとめて出力">🗜 一括ZIP</button>
-        </span>
-        <div class="spacer"></div>
-        <span style="color:var(--text-2);font-size:12px;">司会の副題はタイトルをクリックすると表示されます</span>
-      </div>
       <div class="panel">
         <table class="rundown compact">
           <thead>
@@ -39,6 +29,18 @@
           <tbody id="rows"></tbody>
         </table>
         <div class="empty-hint" id="empty-hint" style="display:none;">進行表がまだありません。</div>
+      </div>
+      <div class="toolbar" style="justify-content:flex-end;margin-top:10px;">
+        <span style="color:var(--text-2);font-size:12px;margin-right:auto;">司会の副題はタイトルをクリックすると表示されます</span>
+        <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
+        <span style="position:relative;">
+          <button id="btn-out" aria-label="出力メニュー" aria-expanded="false">︙</button>
+          <div class="pop-menu" id="out-menu" role="menu" hidden style="position:absolute;top:auto;bottom:calc(100% + 4px);right:0;left:auto;white-space:nowrap;">
+            <button id="btn-export-xlsx">📊 Excel出力</button>
+            <button id="btn-export-pdf">📄 印刷用PDF</button>
+            <button id="btn-export-zip">🗜 一括ZIP</button>
+          </div>
+        </span>
       </div>
     </div>
   </main>
@@ -75,6 +77,12 @@
   }
 
   Store.subscribe(render);
+
+  const outBtn = document.getElementById("btn-out"), outMenu = document.getElementById("out-menu");
+  document.addEventListener("click", (ev) => {
+    outMenu.hidden = ev.target.closest("#btn-out") ? !outMenu.hidden : true;
+    outBtn.setAttribute("aria-expanded", String(!outMenu.hidden));
+  });
 
   rowsEl.addEventListener("click", (ev) => {
     const t = ev.target.closest("[data-toggle-mc]");

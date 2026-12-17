@@ -292,6 +292,7 @@
       rowMenu.dataset.id = id;
       rowMenu.innerHTML =
         (ev.type === "block" ? "" : `<button type="button" role="menuitem" data-rm="skip">${ev.skip ? "👁 スキップ解除" : "🚫 スキップ"}</button>`) +
+        `<button type="button" role="menuitem" data-rm="conv">⇄ 変換</button>` +
         `<button type="button" role="menuitem" data-rm="del" class="danger">✕ 削除</button>`;
       const r = btn.getBoundingClientRect();
       rowMenu.hidden = false;
@@ -302,7 +303,25 @@
       const b = ev.target.closest("[data-rm]");
       if (!b) return;
       const id = rowMenu.dataset.id;
+      if (b.dataset.rm === "conv") {
+        ev.stopPropagation();
+        const cur = Store.getState().events.find((e) => e.id === id);
+        rowMenu.innerHTML = [["event", "イベント"], ["block", "ブロック"], ["mc", "司会"]]
+          .map(([t, n]) => `<button type="button" role="menuitem" data-rm="to-${t}" style="min-height:44px"${cur && cur.type === t ? " disabled" : ""}>${n}に変換</button>`).join("");
+        rowMenu.style.top = Math.max(8, Math.min(parseFloat(rowMenu.style.top), window.innerHeight - rowMenu.offsetHeight - 8)) + "px";
+        return;
+      }
       closeMenus();
+      if (b.dataset.rm.startsWith("to-")) {
+        const type = b.dataset.rm.slice(3);
+        return Store.update((s) => {
+          const t = s.events.find((e) => e.id === id);
+          if (!t) return;
+          t.type = type; // ID・順番・入力内容はそのまま（司会の自動挿入なし）
+          if (type === "block" && s.playback.loadedId === id)
+            Object.assign(s.playback, { loadedId: null, state: "stop", startedAt: null, elapsedBeforeStart: 0, addedTime: 0, action: "stop" });
+        });
+      }
       rowAction(b.dataset.rm, id);
     });
     document.getElementById("btn-more").addEventListener("click", (ev) => {
