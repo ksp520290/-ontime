@@ -1961,3 +1961,9 @@ html.tut-open {
 .s360-note { font-size: 11px; color: var(--text-2); line-height: 1.6; }
 .s360-file { font-size: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
 .s360-err { padding: 16px; color: var(--accent-red); }
+
+.stage-chips{position:absolute;right:6px;bottom:6px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;z-index:20}
+.stage-chips button{background:rgba(10,14,22,.92);color:#e6edf3;border:1px solid #556;border-radius:17px;font-size:12px;padding:6px 10px}
+.rh-modes{display:inline-flex;flex-wrap:wrap;gap:2px}
+.rh-modes button[aria-pressed="true"]{outline:2px solid #2f81f7;background:#1f6feb;color:#fff}
+.rehearsal-head{flex-wrap:wrap}
