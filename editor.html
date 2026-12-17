@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Runtime Board — 進行表エディタ</title>
 <link rel="stylesheet" href="css/style.css" />
+<link rel="icon" href="./icon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet" />
 </head>
 <body>
 <div class="app">
@@ -19,6 +23,17 @@
         <button data-tab="shimote">下手</button>
         <button data-tab="lighting">照明</button>
         <button data-tab="sound">音響</button>
+        <span class="spacer" style="flex:1"></span>
+        <div class="menu-wrap">
+          <button type="button" class="more-btn" id="btn-more" aria-haspopup="menu" aria-expanded="false" title="入出力メニュー">︙</button>
+          <div class="pop-menu" id="more-menu" role="menu" hidden>
+            <button type="button" role="menuitem" id="btn-print">🖨 印刷</button>
+            <button type="button" role="menuitem" id="btn-export-pdf">📄 印刷用PDF</button>
+            <button type="button" role="menuitem" id="btn-export-xlsx">📊 Excel出力</button>
+            <button type="button" role="menuitem" id="btn-import-table">📥 表データ取込</button>
+            <button type="button" role="menuitem" id="btn-export-zip">🗜 一括ZIP</button>
+          </div>
+        </div>
       </div>
 
       <div class="tech-toolbar" id="lighting-toolbar" style="display:none;">
@@ -36,12 +51,11 @@
         <button class="primary" id="btn-add-event">＋ イベントを追加（司会を自動挿入）</button>
         <button id="btn-add-block">＋ 見出し（ブロック）を追加</button>
         <div class="spacer"></div>
-        <button id="btn-print">🖨 印刷</button>
         <span class="badge"><span class="dot"></span><span id="hdr-total">合計 00:00</span></span>
       </div>
 
-      <div class="panel">
-        <table class="rundown" id="rundown-table">
+      <div class="panel scroll-x">
+        <table class="rundown editor-table" id="rundown-table">
           <thead><tr id="head-row"></tr></thead>
           <tbody id="rows"></tbody>
         </table>
@@ -64,11 +78,16 @@
 <script src="js/nav.js"></script>
 <script src="js/rundown-render.js"></script>
 <script src="js/util.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="js/export.js"></script>
 <script>
   const { Store, Timer, Rundown } = RB;
   const { toast, parseMMSS, debounce } = RB.Util;
 
   RB.Nav.renderTopbar(document.getElementById("nav-mount"));
+  setTimeout(() => { const r = document.getElementById("rows"); if (r) Rundown.bindFlags(r); }, 0);
   if (RB.Nav.guardProductionMode(false)) {
     document.getElementById("page-content").style.display = "none";
   } else {
@@ -86,7 +105,7 @@
         btn.classList.toggle("active", tabs[key]);
         document.getElementById("lighting-toolbar").style.display = tabs.lighting ? "flex" : "none";
         document.getElementById("sound-toolbar").style.display = tabs.sound ? "flex" : "none";
-        render(Store.getState());
+        render(Store.getState(), true);
       });
     });
 
@@ -97,18 +116,41 @@
       });
     }
 
-    function render(state) {
-      headRow.innerHTML = Rundown.techHeaderCells(tabs, true);
+    // ---- 再描画の制御 ----
+    // 行の入力欄（input / textarea）に触っている最中は rowsEl.innerHTML を書き換えない。
+    // 書き換えるとフォーカスと入力中の文字が失われるため。
+    // スキップした分は pendingRender に積み、フォーカスが外れた後に最新の state で反映する。
+    let pendingRender = false;
+    let lastHeadHtml = "";
 
-      const schedule = Timer.buildSchedule(state);
-      const cueMap = Timer.buildCueNumbers(state);
+    function isEditingRows() {
+      const a = document.activeElement;
+      return !!a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+    }
+
+    /** 破壊的でない更新（合計時間・ツールバー・見出し） */
+    function renderChrome(state) {
+      const hd = Rundown.editorHeader(tabs);
+      if (hd.html !== lastHeadHtml) {
+        headRow.innerHTML = hd.html;
+        lastHeadHtml = hd.html;
+        document.getElementById("rundown-table").style.minWidth = hd.width + "px";
+      }
       const total = Timer.totalRuntime(state);
       document.getElementById("hdr-total").textContent = "合計 " + Timer.formatSeconds(total, { forceHours: total >= 3600 });
       emptyHint.style.display = state.events.length ? "none" : "block";
+      document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
+      document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
+        b.classList.toggle("active", !!state.lighting[b.dataset.light]);
+      });
+    }
 
+    function renderRows(state) {
+      const schedule = Timer.buildSchedule(state);
+      const cueMap = Timer.buildCueNumbers(state);
       rowsEl.innerHTML = state.events
         .map((e, idx) =>
-          Rundown.renderFullRow(e, idx, {
+          Rundown.renderEditorRow(e, idx, {
             schedule,
             cueMap,
             editable: true,
@@ -118,14 +160,22 @@
           })
         )
         .join("");
-
-      document.getElementById("btn-mc-mic").classList.toggle("active", !!state.sound.mcMic);
-      document.getElementById("lighting-toolbar").querySelectorAll("[data-light]").forEach((b) => {
-        b.classList.toggle("active", !!state.lighting[b.dataset.light]);
-      });
+      pendingRender = false;
+      Rundown.autosize(rowsEl);
     }
 
-    Store.subscribe(render);
+    /** force=true はユーザー操作（タブ切替・メモ展開など）による明示的な再描画 */
+    function render(state, force) {
+      renderChrome(state);
+      if (force !== true && isEditingRows()) {
+        pendingRender = true; // 入力中は行を再描画しない
+        Rundown.patchTimes(rowsEl, state); // 開始／終了時刻の文字だけ更新（入力欄には触れない）
+        return;
+      }
+      renderRows(state);
+    }
+
+    Store.subscribe((state) => render(state));
 
     const debouncedText = debounce((id, field, value) => fieldUpdate(id, field, value), 250);
     const debouncedMemo = debounce((id, field, value) => fieldUpdate(id, field, value), 300);
@@ -133,6 +183,7 @@
     rowsEl.addEventListener("input", (ev) => {
       const t = ev.target;
       const id = t.dataset.id;
+      if (t.classList && t.classList.contains("wrap-ta")) Rundown.autosize(t.parentNode);
       if (t.classList.contains("block-title")) {
         debouncedText(id, "title", t.value);
         return;
@@ -151,6 +202,14 @@
 
     rowsEl.addEventListener("change", (ev) => {
       const t = ev.target;
+      if (t.dataset.chk) {
+        fieldUpdate(t.dataset.id, t.dataset.chk, t.checked);
+        return;
+      }
+      if (t.dataset.curtainSelect) {
+        fieldUpdate(t.dataset.curtainSelect, "curtain", t.value);
+        return;
+      }
       if (t.dataset.field === "duration") {
         fieldUpdate(t.dataset.id, "duration", parseMMSS(t.value));
       }
@@ -159,8 +218,12 @@
     rowsEl.addEventListener("click", (ev) => {
       const memoOpen = ev.target.closest("[data-memo-open]");
       if (memoOpen) {
-        tapOpenIds.add(memoOpen.dataset.memoOpen);
-        render(Store.getState());
+        const key = memoOpen.dataset.memoOpen; // "<id>:<field>"
+        tapOpenIds.add(key);
+        render(Store.getState(), true);
+        const sep = key.indexOf(":");
+        const ta = rowsEl.querySelector(`textarea[data-memo-field="${key.slice(sep + 1)}"][data-id="${key.slice(0, sep)}"]`);
+        if (ta) ta.focus();
         return;
       }
       const curtainBtn = ev.target.closest("[data-curtain]");
@@ -169,18 +232,33 @@
         return;
       }
       const btn = ev.target.closest("button[data-act]");
-      if (!btn) return;
-      const id = btn.dataset.id;
-      const act = btn.dataset.act;
+      if (btn) return rowAction(btn.dataset.act, btn.dataset.id);
+      const mb = ev.target.closest("[data-row-menu]");
+      if (mb) return openRowMenu(mb);
+    });
+
+    function rowAction(act, id) {
+      const target = Store.getState().events.find((e) => e.id === id);
+      if (!target) return;
+      const label = target.title || "（無題）";
+      // 重要操作のみ確認する（削除・スキップ切替）。並べ替えは即時。
+      if (act === "del" && !confirm(`「${label}」を削除しますか？`)) return;
+      if (act === "skip") {
+        const msg = target.skip ? `「${label}」のスキップを解除しますか？` : `「${label}」をスキップ扱いにしますか？（進行・所要時間の計算から外れます）`;
+        if (!confirm(msg)) return;
+      }
       Store.update((s) => {
         const idx = s.events.findIndex((e) => e.id === id);
         if (idx === -1) return;
         if (act === "del") {
-          if (!confirm("この行を削除しますか？")) return;
           s.events.splice(idx, 1);
           if (s.playback.loadedId === id) {
             s.playback.loadedId = null;
             s.playback.state = "stop";
+            s.playback.startedAt = null;
+            s.playback.elapsedBeforeStart = 0;
+            s.playback.addedTime = 0;
+            s.playback.action = "stop";
           }
         } else if (act === "up" && idx > 0) {
           [s.events[idx - 1], s.events[idx]] = [s.events[idx], s.events[idx - 1]];
@@ -190,18 +268,88 @@
           s.events[idx].skip = !s.events[idx].skip;
         }
       });
-    });
+    }
 
-    // フォーカスが外れたら memo セルを閉じる（現在再生中の行は常に開いたまま）
+    // ---- 行右端「︙」メニュー（🚫 スキップ / ✕ 削除） ----
+    const rowMenu = document.createElement("div");
+    rowMenu.className = "pop-menu floating";
+    rowMenu.hidden = true;
+    rowMenu.setAttribute("role", "menu");
+    document.body.appendChild(rowMenu);
+    function closeMenus() {
+      rowMenu.hidden = true;
+      const mm = document.getElementById("more-menu");
+      mm.hidden = true;
+      document.getElementById("btn-more").setAttribute("aria-expanded", "false");
+    }
+    function openRowMenu(btn) {
+      const id = btn.dataset.rowMenu;
+      const ev = Store.getState().events.find((e) => e.id === id);
+      if (!ev) return;
+      const wasOpen = !rowMenu.hidden && rowMenu.dataset.id === id;
+      closeMenus();
+      if (wasOpen) return;
+      rowMenu.dataset.id = id;
+      rowMenu.innerHTML =
+        (ev.type === "block" ? "" : `<button type="button" role="menuitem" data-rm="skip">${ev.skip ? "👁 スキップ解除" : "🚫 スキップ"}</button>`) +
+        `<button type="button" role="menuitem" data-rm="del" class="danger">✕ 削除</button>`;
+      const r = btn.getBoundingClientRect();
+      rowMenu.hidden = false;
+      rowMenu.style.top = Math.min(window.innerHeight - rowMenu.offsetHeight - 8, r.bottom + 4) + "px";
+      rowMenu.style.left = Math.max(8, r.right - rowMenu.offsetWidth) + "px";
+    }
+    rowMenu.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-rm]");
+      if (!b) return;
+      const id = rowMenu.dataset.id;
+      closeMenus();
+      rowAction(b.dataset.rm, id);
+    });
+    document.getElementById("btn-more").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const mm = document.getElementById("more-menu");
+      const open = mm.hidden;
+      closeMenus();
+      mm.hidden = !open;
+      ev.currentTarget.setAttribute("aria-expanded", String(open));
+    });
+    document.getElementById("more-menu").addEventListener("click", closeMenus);
+    document.addEventListener("click", (ev) => {
+      if (!ev.target.closest(".pop-menu, [data-row-menu], #btn-more")) closeMenus();
+    });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenus(); });
+    window.addEventListener("resize", debounce(() => Rundown.autosize(rowsEl), 120));
+    window.addEventListener("scroll", closeMenus, true);
+
+    // ボタン操作の前に入力欄を確実に blur する（Safari 等はボタンを押しても入力欄のフォーカスが残るため）。
+    // blur 後に実行されるクリック処理の Store.update は通常どおり再描画される。
+    document.addEventListener(
+      "click",
+      (ev) => {
+        const a = document.activeElement;
+        if (a && rowsEl.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && !ev.target.closest("input,textarea,select")) {
+          a.blur();
+        }
+      },
+      true
+    );
+
+    // フォーカスが外れたら、(1) memo セルを閉じ、(2) 入力中にスキップしていた再描画を反映する。
+    // memo を閉じる処理と再描画は1か所にまとめ、フォーカスが別の入力欄へ移っただけなら何もしない。
+    let focusoutTimer = null;
     rowsEl.addEventListener(
       "focusout",
       (ev) => {
-        const ta = ev.target;
-        if (!ta.dataset || !ta.dataset.memoField) return;
-        const key = ta.dataset.id + ":" + ta.dataset.memoField;
-        setTimeout(() => {
-          tapOpenIds.delete(key);
-          render(Store.getState());
+        const t = ev.target;
+        if (!t || !t.dataset) return;
+        if (t.dataset.memoField) {
+          tapOpenIds.delete(t.dataset.id + ":" + t.dataset.memoField);
+          pendingRender = true; // memo を閉じるには再描画が必要
+        }
+        clearTimeout(focusoutTimer);
+        focusoutTimer = setTimeout(() => {
+          if (isEditingRows()) return; // 別の入力欄に移っただけ
+          if (pendingRender) renderRows(Store.getState());
         }, 150);
       },
       true
