@@ -6,7 +6,7 @@
    ・同一ブラウザ内の複数タブ … BroadcastChannel（遅延ほぼ0）
    ・端末間 … Firebase Realtime Database（要 Config / ルームID）
 
-   ■ Firebase 上のデータ構造（runtimeboard/<room>/）
+   ■ Firebase 上のデータ構造（rooms/<room>/）
    ・data     … 進行表・メッセージ・照明/音響・予定表など「タイマー以外」の全データ
    ・playback … 再生状態。操作の瞬間に1回だけ書く
                 { state, loadedId, startedAt, elapsedBeforeStart, addedTime,
@@ -273,6 +273,23 @@
     return !!(fbRef && fbConnected);
   }
 
+  function showError(e) {
+    const m = String((e && (e.code || e.message)) || e);
+    const why = /permission/i.test(m) ? "読み書きが拒否されました。ルールで rooms/$room を許可してください。"
+      : /databaseURL|database url|parse/i.test(m) ? "Firebase Config の databaseURL を確認してください。"
+      : "Config・ルームID・通信状態を確認してください。";
+    let el = document.getElementById("sync-error");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "sync-error";
+      el.setAttribute("role", "alert");
+      el.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:999;padding:10px;background:#8b1e1e;color:#fff;border-radius:6px;font-size:13px";
+      el.onclick = () => el.remove();
+      document.body.appendChild(el);
+    }
+    el.textContent = "同期エラー: " + why + " ローカル操作は続けられます（タップで閉じる / " + m + "）";
+  }
+
   function connectFirebase() {
     const cfg = getFirebaseConfig();
     const room = getRoomId();
@@ -281,6 +298,8 @@
       return;
     }
     if (fbRef || connecting) return;
+    if (!cfg.databaseURL) { setStatus("error"); return showError("databaseURL 未設定"); }
+    if (/[.#$\[\]\/]/.test(room)) { setStatus("error"); return showError("ルームIDに . # $ [ ] / は使えません"); }
     connecting = true;
     setStatus("connecting");
     loadFirebaseSdk(() => ensureApp(cfg, startListening));
@@ -290,7 +309,7 @@
       try {
         if (fbRef) return;
         fbDb = global.firebase.database();
-        fbRef = fbDb.ref("runtimeboard/" + room);
+        fbRef = fbDb.ref("rooms/" + room);
 
         const adopt = { on: meta.room !== room }; // 初めて接続するルームはサーバー側を優先採用
         const handled = { data: false, playback: false };
@@ -322,6 +341,7 @@
           (snap) => onRemote("data", snap.val(), adopt, handled),
           (err) => {
             console.error("firebase sync error", err);
+            showError(err);
             setStatus("error");
           }
         );
@@ -330,11 +350,13 @@
           (snap) => onRemote("playback", snap.val(), adopt, handled),
           (err) => {
             console.error("firebase sync error", err);
+            showError(err);
             setStatus("error");
           }
         );
       } catch (e) {
         console.error("firebase init failed", e);
+      showError(e);
         fbRef = null;
         setStatus("error");
         scheduleRetry();
@@ -359,6 +381,7 @@
       cb();
     } catch (e) {
       console.error("firebase init failed", e);
+      showError(e);
       connecting = false;
       setStatus("error");
       scheduleRetry();
@@ -461,7 +484,7 @@
     saveMeta();
   }
 
-  /** 旧形式（runtimeboard/<room>/state）のルームを初回のみ取り込む */
+  /** 旧形式（rooms/<room>/state）のルームを初回のみ取り込む */
   function adoptLegacy() {
     if (!fbRef) return;
     fbRef
@@ -504,7 +527,7 @@
           }
           touchLastSync();
         })
-        .catch((e) => console.warn("data push failed", e));
+        .catch((e) => { console.warn("data push failed", e); showError(e); });
     } else {
       const pb = state.playback;
       const sentAt = pb.actionAt || now();
@@ -518,7 +541,7 @@
           }
           touchLastSync();
         })
-        .catch((e) => console.warn("playback push failed", e));
+        .catch((e) => { console.warn("playback push failed", e); showError(e); });
     }
   }
 
